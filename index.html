@@ -75,37 +75,40 @@ a{color:var(--b)}
 
 <script>
 /* =========================================================
-   MESA 2027 — single file. Datos: data912 (CEDEARs/historial USD),
-   dolarapi (CCL), CoinGecko (cripto). Estado en localStorage
+   MESA 2027 v2 — single file. Datos: data912 (CEDEARs/historial USD),
+   dolarapi (MEP/CCL), CoinGecko (cripto). Estado en localStorage
    'mesa_2027' + sync opcional Firestore (mesas/{id}).
    ========================================================= */
 const KEY='mesa_2027', HKEY='mesa27_hist_';
 const D912='https://data912.com';
 
-/* ---------- Base 11/11/2026 (verificada con IOL API + capturas) ---------- */
+/* ---------- Base 7/12/2026 (IOL por API; Santander, Binance e Investor Trust por capturas) ---------- */
 const THEMES={IA:'IA',ESP:'Espacial',NUC:'Nuclear/Energía',CRI:'Cripto',FUE:'Fuera de tesis'};
-function P(broker,sym,qty,px,theme,kind){return{id:broker+'_'+sym,broker,sym,qty,basePx:px,theme,kind:kind||'cedear',ppcUsd:null}}
+function P(broker,sym,qty,px,theme,ppc,kind){return{id:broker+'_'+sym,broker,sym,qty,basePx:px,theme,kind:kind||'cedear',ppcUsd:ppc??null}}
 const BASE={
-  v:1,base:'2026-11-11',baseCcl:1661.6,
+  v:2,base:'2026-12-07',baseCcl:1660.57,
   positions:[
-    P('IOL','IBIT',751,7075,'CRI'),P('IOL','ASML',276,17590,'IA'),P('IOL','META',49,43820,'IA'),
-    P('IOL','AMZN',529,3075,'IA'),P('IOL','GLD',126,12220,'FUE'),P('IOL','MU',4,270625,'IA'),
-    P('IOL','LLY',21,42800,'FUE'),P('IOL','RKLB',93,9155,'ESP'),P('IOL','TSM',11,76575,'IA'),
-    P('IOL','CEG',70,10180,'NUC'),P('IOL','NOW',671,1000,'IA'),P('IOL','OKLO',387,1536,'NUC'),
-    P('IOL','IREN',182,2895,'CRI'),P('IOL','ASTS',126,4045,'ESP'),P('IOL','PLTR',5,95900,'IA'),
-    P('IOL','AVGO',30,14740,'IA'),P('IOL','ISRG',49,8260,'FUE'),
-    P('Santander','NVDA',197,12140,'IA'),P('Santander','MSFT',50,28780,'IA'),P('Santander','CEG',129,9995,'NUC'),
-    P('Santander','MELI',53,21050,'FUE'),P('Santander','VIST',31,31260,'FUE'),P('Santander','SPCX',192,4675,'ESP'),
-    P('Santander','RKLB',87,9080,'ESP'),P('Santander','YPFD',90,6220,'FUE','accion'),P('Santander','AVGO',36,14780,'IA'),
-    P('Santander','ASTS',113,4060,'ESP'),P('Santander','OKLO',150,1538,'NUC'),
-    {id:'Binance_BTC',broker:'Binance',sym:'BTC',qty:0.21361335,basePx:15801.62/0.21361335,theme:'CRI',kind:'cripto',ppcUsd:(15801.62+2596.03)/0.21361335},
-    {id:'Binance_WBETH',broker:'Binance',sym:'WBETH',qty:0.80,basePx:1825.85/0.80,theme:'CRI',kind:'cripto',ppcUsd:(1825.85+648.53)/0.80},
-    {id:'Binance_BNSOL',broker:'Binance',sym:'BNSOL',qty:7.35755563,basePx:699.70/7.35755563,theme:'CRI',kind:'cripto',ppcUsd:(699.70+312.45)/7.35755563}
+    /* IOL: cantidades, precios y PPC en US$ (MEP) tal como los informa IOL el 7/12/2026 */
+    P('IOL','ASML',276,16020,'IA',10.9427),P('IOL','IBIT',760,4737.5,'CRI',3.9078),P('IOL','META',49,47640,'IA',28.8913),
+    P('IOL','NVDA',216,9500,'IA',6.7437),P('IOL','GLD',126,12100,'FUE',8.8238),P('IOL','LLY',26,44740,'FUE',24.3899),
+    P('IOL','MU',4,235375,'IA',225.4991),P('IOL','RKLB',93,7960,'ESP',7.9392),P('IOL','CEG',70,9400,'NUC',5.67),
+    P('IOL','ISRG',73,8140,'FUE',5.4007),P('IOL','NOW',671,853,'IA',0.5624),P('IOL','OKLO',387,1165,'NUC',2.2289),
+    P('IOL','ASTS',126,3165,'ESP',7.2108),P('IOL','IREN',182,1953,'CRI',4.1531),
+    /* Santander: capturas 7/12/2026. PPC pendiente (se carga en Cartera → Cargar PPC) */
+    P('Santander','NVDA',197,10160,'IA'),P('Santander','MSFT',50,26280,'IA'),P('Santander','CEG',129,9700,'NUC'),
+    P('Santander','MELI',53,21630,'FUE'),P('Santander','VIST',31,29400,'FUE'),P('Santander','SPCX',192,4647.5,'ESP'),
+    P('Santander','RKLB',87,8160,'ESP'),P('Santander','YPFD',90,5825,'FUE',null,'accion'),P('Santander','AVGO',36,14160,'IA'),
+    P('Santander','ASTS',113,3287.5,'ESP'),P('Santander','OKLO',150,1220,'NUC'),
+    /* Binance: captura 7/12/2026. Costo = valor + pérdida no realizada que muestra Binance */
+    {id:'Binance_BTC',broker:'Binance',sym:'BTC',qty:0.23356891,basePx:11133.3/0.23356891,theme:'CRI',kind:'cripto',ppcUsd:19321.9/0.23356891},
+    {id:'Binance_WBETH',broker:'Binance',sym:'WBETH',qty:0.80,basePx:1295.5/0.80,theme:'CRI',kind:'cripto',ppcUsd:2475.6/0.80},
+    {id:'Binance_BNSOL',broker:'Binance',sym:'BNSOL',qty:7.35755563,basePx:499.6/7.35755563,theme:'CRI',kind:'cripto',ppcUsd:1014.3/7.35755563}
   ],
-  cash:{IOL:{usd:39.56,ars:-4570.18},Santander:{usd:0,ars:0},Binance:{usd:0,ars:0}},
-  it:[{n:'ISSP iShares S&P500',usd:21729},{n:'INEE European Equity',usd:6861},{n:'AHLG Man AHL',usd:5741},{n:'ACEM EM Growth',usd:5685},{n:'MSEC EM Corp Debt',usd:4260},{n:'MSEG MS US Growth',usd:3650}],
-  extraCash:0,
-  movs:[],
+  cash:{IOL:{usd:0.41,ars:9067.4},Santander:{usd:0,ars:0},Binance:{usd:0,ars:0}},
+  it:[{n:'BRUS · BR US Dollar Liquidity Fund',usd:47712.46}],
+  extraCash:30000,
+  movs:[],flows:[],
+  plan:{mensual:2500,desde:'2027-01',hasta:'2035-12',meta:1000000,baseTotal:null},
   watch:{
     'IA · semis/infra':['NVDA','AMD','TSM','ASML','AVGO','MU','ANET','ADI','TXN','ARM','ALAB','AMAT','LRCX','KLAC','SMH','CRWV','NBIS'],
     'IA · software':['MSFT','PLTR','NOW','SNOW','CRWD','PANW','ORCL','IGV'],
@@ -114,22 +117,20 @@ const BASE={
     'Cripto':['IBIT','IREN','HUT','RIOT','ETHA'],
     'Salud + IA salud':['LLY','TEM','VRTX','AMGN','ISRG']
   },
-  agenda:[{date:'2026-11-17',sym:'NVDA',text:'Balance (después del cierre)'}],
+  agenda:[],
   trading:{capital:10000,riskPct:1,maxPos:5,floor:8000,fee:0.6,trades:[]},
-  settings:{mesaId:'maxi-2027',firebase:'',cclManual:'',proxies:{YPFD:'YPF',BTC:'IBIT',WBETH:'ETHA',BNSOL:''}}
+  settings:{mesaId:'maxi-2027',firebase:'',cclManual:'',fxMode:'mep',proxies:{YPFD:'YPF',BTC:'IBIT',WBETH:'ETHA',BNSOL:''}}
 };
-
-/* PPC en US$ reconstruido desde operaciones IOL (CCL = AL30/AL30C del día), 11/11/2026 */
-const PPC_IOL={PLTR:51.0572,RKLB:7.7447,ISRG:5.3986,IREN:4.0679,NOW:0.5449,CEG:5.67,GLD:8.542,LLY:23.8571};
-BASE.positions.forEach(p=>{if(p.broker==='IOL'&&PPC_IOL[p.sym])p.ppcUsd=PPC_IOL[p.sym]});
 
 /* ---------- Estado ---------- */
 let S=load();
-let M={ccl:null,cclSrc:'',ced:{},stk:{},usa:{},cg:{},tech:{},spy:null,qqq:null,status:{}};
+let M={ccl:null,mep:null,cclSrc:'',ced:{},stk:{},usa:{},cg:{},tech:{},spy:null,qqq:null,status:{}};
 let TAB=localGet('mesa27_tab')||'inicio', WTAB=null;
 function localGet(k){try{return localStorage.getItem(k)}catch(e){return null}}
 function localSet(k,v){try{localStorage.setItem(k,v);return true}catch(e){return false}}
-function load(){try{const s=JSON.parse(localGet(KEY));if(s&&s.v)return merge(structuredClone(BASE),s)}catch(e){}return structuredClone(BASE)}
+/* Un estado de una base anterior (v1, 11/11) no se mezcla: se conservan watchlists, agenda, trading y ajustes; tenencias y caja salen de la base nueva */
+function adopt(s){if(!s||!s.v)return null;if(s.v<BASE.v){const k={};['watch','trading','settings'].forEach(x=>{if(s[x])k[x]=s[x]});k.agenda=(s.agenda||[]).filter(a=>a.date>=BASE.base);k.prevMovs=s.movs||[];s=k}const o=merge(structuredClone(BASE),s);o.v=BASE.v;return o}
+function load(){try{const o=adopt(JSON.parse(localGet(KEY)));if(o)return o}catch(e){}return structuredClone(BASE)}
 function merge(b,s){for(const k in s){if(s[k]&&typeof s[k]==='object'&&!Array.isArray(s[k])&&b[k]&&typeof b[k]==='object'&&!Array.isArray(b[k]))b[k]=merge(b[k],s[k]);else b[k]=s[k]}return b}
 function save(){S.ts=Date.now();localSet(KEY,JSON.stringify(S));cloudPush()}
 
@@ -145,12 +146,15 @@ const today=()=>new Date().toISOString().slice(0,10);
 
 /* ---------- Mercado ---------- */
 async function getJ(url,ms=12000){const c=new AbortController();const t=setTimeout(()=>c.abort(),ms);try{const r=await fetch(url,{signal:c.signal});if(!r.ok)throw new Error(r.status);return await r.json()}finally{clearTimeout(t)}}
-function ccl(){const m=parseFloat(S.settings.cclManual);if(m>0)return m;return M.ccl||S.baseCcl}
+/* Dólar para valuar. MEP por defecto: es el dólar al que liquidan las compras/ventas en especie D. */
+function ccl(){const m=parseFloat(S.settings.cclManual);if(m>0)return m;const a=S.settings.fxMode==='ccl'?M.ccl:M.mep;return a||M.mep||M.ccl||S.baseCcl}
+function fxName(){return parseFloat(S.settings.cclManual)>0?'Dólar manual':S.settings.fxMode==='ccl'?(M.ccl?'CCL':'Dólar base'):(M.mep?'MEP':'Dólar base')}
 function usTicker(sym){const p=S.settings.proxies||{};return sym in p?(p[sym]||null):sym}
 
 async function loadLive(){
   const jobs=[
     getJ('https://dolarapi.com/v1/dolares/contadoconliqui').then(j=>{M.ccl=(j.compra+j.venta)/2;M.cclSrc='dolarapi';M.status.ccl=1}).catch(()=>M.status.ccl=0),
+    getJ('https://dolarapi.com/v1/dolares/bolsa').then(j=>{M.mep=(j.compra+j.venta)/2;M.status.mep=1}).catch(()=>M.status.mep=0),
     getJ(D912+'/live/arg_cedears').then(a=>{a.forEach(x=>M.ced[x.symbol]=x);M.status.ced=1}).catch(()=>M.status.ced=0),
     getJ(D912+'/live/arg_stocks').then(a=>{a.forEach(x=>M.stk[x.symbol]=x)}).catch(()=>{}),
     getJ(D912+'/live/usa_stocks').then(a=>{a.forEach(x=>M.usa[x.symbol]=x)}).catch(()=>{}),
@@ -209,9 +213,9 @@ function holdings(){
   const m={};S.positions.forEach(p=>{m[p.id]={...p,cost:p.ppcUsd!=null?p.ppcUsd*p.qty:null,realized:0}});
   [...S.movs].sort((a,b)=>a.date.localeCompare(b.date)).forEach(mv=>{
     const id=mv.broker+'_'+mv.sym;
-    if(!m[id])m[id]={id,broker:mv.broker,sym:mv.sym,qty:0,basePx:mv.kind==='cripto'?mv.pxUsd:mv.priceArs,theme:mv.theme||'IA',kind:mv.kind||'cedear',cost:0,realized:0};
-    const h=m[id];const pu=mv.kind==='cripto'?mv.pxUsd:mv.priceArs/mv.ccl;
-    if(mv.type==='compra'){if(h.cost!=null)h.cost+=mv.qty*pu;h.qty+=mv.qty;h.lastPx=h.kind==='cripto'?h.lastPx:mv.priceArs}
+    if(!m[id])m[id]={id,broker:mv.broker,sym:mv.sym,qty:0,basePx:mv.kind==='cripto'?mv.pxUsd:movArs(mv),theme:mv.theme||'IA',kind:mv.kind||'cedear',cost:0,realized:0};
+    const h=m[id];const pu=movPu(mv);
+    if(mv.type==='compra'){if(h.cost!=null)h.cost+=mv.qty*pu;h.qty+=mv.qty;h.lastPx=h.kind==='cripto'?h.lastPx:movArs(mv)}
     else{const q=Math.min(mv.qty,h.qty);if(h.cost!=null&&h.qty>0){const avg=h.cost/h.qty;h.realized+=q*(pu-avg);h.cost-=avg*q}h.qty-=q}
   });
   return Object.values(m).filter(h=>h.qty>1e-9).map(h=>{const pu=priceUsd(h);return{...h,pu,val:h.qty*pu,ppc:h.cost!=null&&h.qty?h.cost/h.qty:null}})
@@ -221,15 +225,56 @@ function consolidated(){
     g[k].val+=h.val;g[k].brokers.push(h.broker[0]+':'+num(h.qty,h.kind==='cripto'?4:0));if(h.cost==null)g[k].costOk=false;else g[k].cost+=h.cost});
   return Object.values(g).sort((a,b)=>b.val-a.val)
 }
+const BUCKETS=['IOL','Santander','Binance','Efectivo','Investor Trust'];
+function movPu(m){return m.pxUsd!=null?m.pxUsd:m.priceArs/m.ccl}
+function movArs(m){return m.priceArs!=null?m.priceArs:m.pxUsd*(m.ccl||ccl())}
+function movUsd(m){return m.qty*movPu(m)}
+/* Caja por lugar = saldo de la base + ventas − compras + plata que entró − plata que salió */
+function cashBy(){
+  const c={};for(const b in S.cash)c[b]=S.cash[b].usd+S.cash[b].ars/ccl();
+  c.Efectivo=+S.extraCash||0;c['Investor Trust']=S.it.reduce((a,x)=>a+(+x.usd||0),0);
+  S.movs.forEach(m=>{c[m.broker]=(c[m.broker]||0)+(m.type==='compra'?-1:1)*movUsd(m)});
+  (S.flows||[]).forEach(f=>{if(f.dest!=='retiro')c[f.dest]=(c[f.dest]||0)+f.usd;if(f.src!=='nuevo')c[f.src]=(c[f.src]||0)-f.usd});
+  return c
+}
+/* Plata nueva que entró a la cartera desde la base, menos lo retirado */
+function aportado(){return(S.flows||[]).reduce((a,f)=>a+(f.src==='nuevo'?f.usd:0)-(f.dest==='retiro'?f.usd:0),0)}
 function totals(){
   const hs=holdings();const by={IOL:0,Santander:0,Binance:0};hs.forEach(h=>by[h.broker]=(by[h.broker]||0)+h.val);
-  let cash=0;for(const b in S.cash){cash+=S.cash[b].usd+S.cash[b].ars/ccl();by[b]=(by[b]||0)+S.cash[b].usd+S.cash[b].ars/ccl()}
-  const inv=hs.reduce((a,h)=>a+h.val,0);const it=S.it.reduce((a,x)=>a+(+x.usd||0),0);
+  const cb=cashBy();let cash=0;['IOL','Santander','Binance'].forEach(b=>{cash+=cb[b]||0;by[b]+=cb[b]||0});
+  const inv=hs.reduce((a,h)=>a+h.val,0);const it=cb['Investor Trust']||0,ef=cb.Efectivo||0;
   const btc=hs.filter(h=>['BTC','IBIT'].includes(h.sym)).reduce((a,h)=>a+h.val,0);
   const cri=hs.filter(h=>h.theme==='CRI').reduce((a,h)=>a+h.val,0);
   const th={};hs.forEach(h=>th[h.theme]=(th[h.theme]||0)+h.val);
   const sem={verde:0,amarillo:0,rojo:0,nd:0};hs.forEach(h=>{const t=T(h.sym);sem[t?t.sem:'nd']+=h.val});
-  return{hs,by,cash,inv,activa:inv+cash,it,btc,cri,th,sem,total:inv+cash+it+(+S.extraCash||0)}
+  return{hs,by,cb,cash,inv,activa:inv+cash,it,ef,caja:cash+it+ef,btc,cri,th,sem,total:inv+cash+it+ef}
+}
+
+/* ---------- Plan: camino a la meta ---------- */
+function mDiff(a,b){const[ay,am]=a.split('-').map(Number),[by,bm]=b.split('-').map(Number);return(by-ay)*12+(bm-am)}
+function fvPlan(start,r,m,ap,m0){const rm=Math.pow(1+r,1/12)-1;let v=start;for(let i=1;i<=m;i++){v*=1+rm;if(i>=m0)v+=ap}return v}
+function planCalc(t){
+  const p=S.plan,b0=S.base.slice(0,7),N=mDiff(b0,p.hasta),m0=Math.max(1,mDiff(b0,p.desde)),ap=+p.mensual||0,start=p.baseTotal??t.total;
+  const now=Math.min(N,Math.max(0,mDiff(b0,today().slice(0,7))));
+  let lo=-0.9,hi=3;for(let i=0;i<60;i++){const mid=(lo+hi)/2;if(fvPlan(start,mid,N,ap,m0)<p.meta)lo=mid;else hi=mid}
+  const req=(lo+hi)/2;const apo=aportado();
+  return{start,req,N,now,esperado:fvPlan(start,req,now,ap,m0),al10:fvPlan(start,0.10,N,ap,m0),soloAportes:start+ap*Math.max(0,N-m0+1),apo,gan:t.total-start-apo}
+}
+function planCard(t){
+  const p=S.plan,c=planCalc(t),d=t.total-c.esperado;const fin=p.hasta.slice(5)+'/'+p.hasta.slice(0,4);
+  return`<div class="card"><h2>Camino a ${usd(p.meta)} <small>meta ${fin} · aporte ${usd(p.mensual)}/mes</small></h2>
+    <div class="bar" style="height:12px"><span style="width:${Math.min(100,t.total/p.meta*100)}%;background:var(--b)"></span></div>
+    <div class="xs mut" style="margin:4px 0 10px">${num(t.total/p.meta*100,1)}% del camino</div>
+    <div class="grid">
+      <div class="kpi"><div class="l">Hoy tenés</div><div class="v">${usd(t.total)}</div></div>
+      <div class="kpi"><div class="l">Deberías ir en</div><div class="v">${usd(c.esperado)}</div></div>
+      <div class="kpi"><div class="l">${d>=0?'Adelantado':'Atrasado'}</div><div class="v ${cls(d)}">${usd(Math.abs(d))}</div></div>
+      <div class="kpi"><div class="l">Aportaste desde la base</div><div class="v">${usd(c.apo)}</div></div>
+      <div class="kpi"><div class="l">Ganó la cartera (sin aportes)</div><div class="v ${cls(c.gan)}">${usd(c.gan)}</div></div>
+    </div>
+    <p class="help">Para llegar a la meta con ese aporte la cartera tiene que rendir <b style="color:var(--tx)">${num(c.req*100,1)}% anual</b> en dólares. Si rinde 10% anual, llegás a ${usd(c.al10)}. Si no rindiera nada, solo con aportes llegás a ${usd(c.soloAportes)}.</p>
+    <details><summary>¿Cómo leer esto?</summary><p class="help">Arranca en ${usd(c.start)} (total del ${S.base.slice(8,10)}/${S.base.slice(5,7)}/${S.base.slice(0,4)}). <b>Deberías ir en</b> es dónde tendrías que estar hoy si la cartera rindiera parejo lo necesario. <b>Ganó la cartera</b> le resta lo que pusiste vos: es lo que rindió la plata, no lo que agregaste. Los aportes se cargan en Movimientos → Aporte / traspaso.</p></details>
+  </div>`
 }
 
 /* ---------- Termómetro ---------- */
@@ -260,16 +305,19 @@ function rInicio(){
   return`
   <div class="card"><div class="mut s">Cartera activa (IOL + Santander + Binance)</div>
     <div class="big">${usd(t.activa)}</div>
-    <div class="s mut">+ Investor Trust ${usd(t.it)}${+S.extraCash?' + efectivo '+usd(+S.extraCash):''} = <b style="color:var(--tx)">${usd(t.total)}</b> · CCL ${num(ccl(),1)}</div>
+    <div class="s mut">+ Investor Trust ${usd(t.it)} + efectivo ${usd(t.ef)} = <b style="color:var(--tx)">${usd(t.total)}</b> · ${fxName()} ${num(ccl(),1)}</div>
     <div class="grid" style="margin-top:10px">
       ${['IOL','Santander','Binance'].map(b=>`<div class="kpi"><div class="l">${b}</div><div class="v">${usd(t.by[b])}</div></div>`).join('')}
-      <div class="kpi"><div class="l">Camino a US$1M</div><div class="v">${num(t.total/1e6*100,1)}%</div></div>
+      <div class="kpi"><div class="l">Caja sin invertir</div><div class="v">${usd(t.caja)}</div></div>
     </div></div>
+
+  ${planCard(t)}
 
   <div class="card"><h2>Termómetro de mercado <small>¿cuánta caja despliego?</small></h2>
     <div style="display:flex;align-items:baseline;gap:10px"><span class="big">${tm.sc??'—'}</span><span class="mut">/100 · exposición sugerida <b style="color:var(--tx)">${tm.exp}</b></span></div>
     <div class="gauge"><i style="left:calc(${tm.sc??0}% - 2px)"></i></div>
     <div class="s">${tm.txt}</div>
+    <div class="s mut" style="margin-top:4px">Caja sin invertir: <b style="color:var(--tx)">${usd(t.caja)}</b> (${num(t.caja/t.total*100,0)}% del total): Investor Trust ${usd(t.it)}, efectivo ${usd(t.ef)}, brokers ${usd(t.cash)}.</div>
     <div style="margin-top:8px">${tm.pts.map(p=>`<div class="xs ${p.ok?'g':'mut'}">${p.ok?'✓':'✗'} ${p.txt}</div>`).join('')}</div>
   </div>
 
@@ -295,7 +343,7 @@ function semBar(t){const tot=t.sem.verde+t.sem.amarillo+t.sem.rojo+t.sem.nd||1;r
 
 function alerts(t){
   const a=[];
-  for(const b in S.cash){if(S.cash[b].ars<0)a.push({c:'r',t:`<b>${b}: saldo en pesos negativo</b> (${ars(S.cash[b].ars)}). Cubrilo para que no corra interés.`})}
+  BUCKETS.forEach(b=>{if((t.cb[b]||0)<-1)a.push({c:'r',t:`<b>${b}: caja negativa</b> (${usd(t.cb[b])}). Falta registrar de dónde salió la plata de una compra: cargalo en Movimientos → Aporte / traspaso.`})});
   if(t.btc/t.activa>.35)a.push({c:'y',t:`<b>Bitcoin es el ${num(t.btc/t.activa*100,0)}% de la cartera activa.</b> Es tu riesgo principal: si BTC cae 30%, la cartera cae ~${num(t.btc/t.activa*30,0)}%.`});
   const cons=consolidated();
   const near=cons.filter(c=>{const x=T(c.sym);return x&&x.dist<0&&x.dist>-0.07});
@@ -315,8 +363,8 @@ function rCartera(){
   const cons=consolidated(),t=totals();
   const seg=`<div class="seg">${[['tabla','Tabla'],['mapa','Mapa'],['broker','Por broker'],['ppc','Cargar PPC']].map(([k,l])=>`<button class="${CVIEW===k?'on':''}" onclick="CVIEW='${k}';localSet('mesa27_cview','${k}');render()">${l}</button>`).join('')}</div>`;
   if(CVIEW==='mapa')return seg+`<div class="card"><h2>Mapa de tu cartera <small>tamaño = peso · color = tendencia</small></h2>${treemap(cons,t.inv)}</div>`;
-  if(CVIEW==='broker')return seg+['IOL','Santander','Binance'].map(b=>{const hs=t.hs.filter(h=>h.broker===b).sort((x,y)=>y.val-x.val);const c=S.cash[b];return`<div class="card"><h2>${b} <small>${usd(t.by[b])}</small></h2><div class="tw"><table><tr><th>Ticker</th><th>Cant.</th><th>Precio</th><th>US$</th></tr>${hs.map(h=>`<tr><td>${semDot(T(h.sym))}${h.sym}</td><td>${num(h.qty,h.kind==='cripto'?4:0)}</td><td>${h.kind==='cripto'?usd(h.pu,0):ars(priceArs(h))}</td><td>${usd(h.val)}</td></tr>`).join('')}${c&&(c.usd||c.ars)?`<tr><td class="mut">Caja</td><td></td><td class="xs">${usd(c.usd,2)} · ${ars(c.ars)}</td><td>${usd(c.usd+c.ars/ccl())}</td></tr>`:''}</table></div></div>`}).join('')+`<div class="card"><h2>Investor Trust <small>${usd(t.it)} · rescate feb-2027</small></h2><table>${S.it.map(x=>`<tr><td>${esc(x.n)}</td><td>${usd(+x.usd)}</td></tr>`).join('')}</table><p class="help">Valores manuales. Se editan en Ajustes.</p></div>`;
-  if(CVIEW==='ppc'){const hs=t.hs.filter(h=>h.kind!=='cripto'||true);return seg+`<div class="card"><h2>Precio promedio de compra (US$) <small>para ver ganancia real</small></h2><p class="help">Cargá el PPC en dólares por CEDEAR (o por unidad en cripto). Si solo sabés el PPC en pesos, dividilo por el CCL del día de compra.</p><div class="tw"><table><tr><th>Posición</th><th>Cant.</th><th>PPC US$</th></tr>${hs.map(h=>`<tr><td>${h.broker[0]} · ${h.sym}</td><td>${num(h.qty,h.kind==='cripto'?4:0)}</td><td><input style="width:100px;text-align:right" type="number" step="any" value="${h.ppc!=null?+h.ppc.toFixed(4):''}" onchange="setPpc('${h.id}',this.value)"></td></tr>`).join('')}</table></div></div>`}
+  if(CVIEW==='broker')return seg+['IOL','Santander','Binance'].map(b=>{const hs=t.hs.filter(h=>h.broker===b).sort((x,y)=>y.val-x.val);const c=t.cb[b]||0;return`<div class="card"><h2>${b} <small>${usd(t.by[b])}</small></h2><div class="tw"><table><tr><th>Ticker</th><th>Cant.</th><th>Precio</th><th>US$</th></tr>${hs.map(h=>`<tr><td>${semDot(T(h.sym))}${h.sym}</td><td>${num(h.qty,h.kind==='cripto'?4:0)}</td><td>${h.kind==='cripto'?usd(h.pu,0):ars(priceArs(h))}</td><td>${usd(h.val)}</td></tr>`).join('')}${Math.abs(c)>=0.5?`<tr><td class="mut">Caja</td><td></td><td></td><td class="${c<0?'r':''}">${usd(c)}</td></tr>`:''}</table></div></div>`}).join('')+`<div class="card"><h2>Investor Trust <small>${usd(t.it)} · fondo de liquidez, cuenta como caja</small></h2><table>${S.it.map(x=>`<tr><td>${esc(x.n)}</td><td>${usd(+x.usd)}</td></tr>`).join('')}</table><p class="help">Valores manuales. Se editan en Ajustes.</p></div><div class="card"><h2>Efectivo fuera de brokers <small>${usd(t.ef)}</small></h2><p class="help">Plata líquida que no está en ningún broker. Cuando la mandes a invertir, registralo en Movimientos → Aporte / traspaso (sale de Efectivo, va al broker).</p></div>`;
+  if(CVIEW==='ppc'){const hs=t.hs.filter(h=>h.kind!=='cripto'||true);return seg+`<div class="card"><h2>Precio promedio de compra (US$) <small>para ver ganancia real</small></h2><p class="help">Cargá el PPC en dólares por CEDEAR (o por unidad en cripto). Si solo sabés el PPC en pesos, dividilo por el dólar MEP del día de compra.</p><div class="tw"><table><tr><th>Posición</th><th>Cant.</th><th>PPC US$</th></tr>${hs.map(h=>`<tr><td>${h.broker[0]} · ${h.sym}</td><td>${num(h.qty,h.kind==='cripto'?4:0)}</td><td><input style="width:100px;text-align:right" type="number" step="any" value="${h.ppc!=null?+h.ppc.toFixed(4):''}" onchange="setPpc('${h.id}',this.value)"></td></tr>`).join('')}</table></div></div>`}
   return seg+`<div class="card"><h2>Posiciones consolidadas <small>${cons.length} papeles</small></h2>
   <div class="tw"><table><tr><th>Ticker</th><th>US$</th><th>Peso</th><th>Día</th><th>vs media 200</th><th>Rango 1a</th><th>vs S&P 3m</th><th>Result.</th></tr>
   ${cons.map(c=>{const x=T(c.sym);const res=c.costOk&&c.cost?c.val/c.cost-1:null;return`<tr><td>${semDot(x)}<b>${c.sym}</b><div class="xs mut">${c.brokers.join(' ')}</div></td><td>${usd(c.val)}</td><td>${num(c.val/t.inv*100,1)}%</td><td class="${cls(c.day)}">${pct(c.day)}</td><td class="${cls(x?.dist)}">${pct(x?.dist)}${x?.slope!=null?(x.slope>0?' ↗':' ↘'):''}</td><td>${x?.pos!=null?num(x.pos*100,0)+'%':'—'}</td><td class="${cls(x?.rs63)}">${x?.rs63!=null?pct(x.rs63,0):'—'}</td><td class="${cls(res)}">${res!=null?pct(res,0):'<span class="mut xs">sin PPC</span>'}</td></tr>`}).join('')}
@@ -363,26 +411,42 @@ function newW(){const v=document.getElementById('wNew').value.trim();if(!v)retur
 let MVIEW='lista';
 function rMovs(){
   const rot=rotations();
-  return`<div class="seg">${[['lista','Historial'],['nuevo','Compra / venta'],['rotar','Rotación']].map(([k,l])=>`<button class="${MVIEW===k?'on':''}" onclick="MVIEW='${k}';render()">${l}</button>`).join('')}</div>
-  ${MVIEW==='nuevo'?formMov():MVIEW==='rotar'?formRot():''}
+  return`<div class="seg">${[['lista','Historial'],['nuevo','Compra / venta'],['rotar','Rotación'],['aporte','Aporte / traspaso']].map(([k,l])=>`<button class="${MVIEW===k?'on':''}" onclick="MVIEW='${k}';render()">${l}</button>`).join('')}</div>
+  ${MVIEW==='nuevo'?formMov():MVIEW==='rotar'?formRot():MVIEW==='aporte'?formFlow():''}
   ${rot.length?`<div class="card"><h2>¿Las rotaciones sumaron? <small>vs. haberse quedado quieto</small></h2><div class="tw"><table><tr><th>Fecha</th><th>Salió → Entró</th><th>Hoy vale</th><th>Si no rotabas</th><th>Diferencia</th></tr>${rot.map(r=>`<tr><td>${r.date.slice(5)}</td><td>${r.from} → ${r.to}</td><td>${usd(r.now)}</td><td>${usd(r.alt)}</td><td class="${cls(r.now-r.alt)}">${usd(r.now-r.alt)}</td></tr>`).join('')}</table></div></div>`:''}
-  <div class="card"><h2>Movimientos desde la base 11/11 <small>${S.movs.length}</small></h2>
-  ${S.movs.length?`<div class="tw"><table><tr><th>Fecha</th><th>Broker</th><th>Op.</th><th>Ticker</th><th>Cant.</th><th>Precio</th><th>US$</th><th></th></tr>${S.movs.slice().sort((a,b)=>b.date.localeCompare(a.date)).map(m=>`<tr><td>${m.date.slice(5)}</td><td>${m.broker}</td><td class="${m.type==='compra'?'g':'r'}">${m.type}${m.rotId?' <span class="tag">rot</span>':''}</td><td>${m.sym}</td><td>${num(m.qty,m.kind==='cripto'?4:0)}</td><td>${m.kind==='cripto'?usd(m.pxUsd,2):ars(m.priceArs)}</td><td>${usd(m.kind==='cripto'?m.qty*m.pxUsd:m.qty*m.priceArs/m.ccl)}</td><td><button class="btn sec sm" onclick="delMov('${m.id}')">×</button></td></tr>`).join('')}</table></div>`:'<div class="mut s">Todavía no hay movimientos. La base son las tenencias verificadas del 11/11/2026.</div>'}
+  ${flowsCard()}
+  <div class="card"><h2>Compras y ventas desde la base <small>${S.movs.length}</small></h2>
+  ${S.movs.length?`<div class="tw"><table><tr><th>Fecha</th><th>Broker</th><th>Op.</th><th>Ticker</th><th>Cant.</th><th>Precio</th><th>MEP</th><th>US$</th><th></th></tr>${S.movs.slice().sort((a,b)=>b.date.localeCompare(a.date)).map(m=>`<tr><td>${m.date.slice(5)}</td><td>${m.broker}</td><td class="${m.type==='compra'?'g':'r'}">${m.type}${m.rotId?' <span class="tag">rot</span>':''}</td><td>${m.sym}</td><td>${num(m.qty,m.kind==='cripto'?4:0)}</td><td>${m.pxUsd!=null?usd(m.pxUsd,2):ars(m.priceArs)}</td><td class="mut">${m.priceArs!=null?num(m.ccl,0):'—'}</td><td>${usd(movUsd(m))}</td><td><button class="btn sec sm" onclick="delMov('${m.id}')">×</button></td></tr>`).join('')}</table></div>`:'<div class="mut s">Todavía no hay movimientos. La base son las tenencias verificadas del 7/12/2026.</div>'}
   </div>`
 }
-function movFields(p){return`<div class="f"><div><label>Fecha</label><input id="${p}D" type="date" value="${today()}"></div><div><label>Broker</label><select id="${p}B"><option>IOL</option><option>Santander</option><option>Binance</option></select></div><div><label>Ticker</label><input id="${p}S" placeholder="ASML"></div><div><label>Cantidad</label><input id="${p}Q" type="number" step="any"></div><div><label>Precio (ARS; en Binance US$)</label><input id="${p}P" type="number" step="any"></div></div>`}
-function formMov(){return`<div class="card"><h2>Registrar compra / venta</h2>${movFields('m')}<div class="f"><div><label>Operación</label><select id="mT"><option value="compra">Compra</option><option value="venta">Venta</option></select></div><div><label>CCL del día</label><input id="mC" type="number" step="any" value="${num(ccl(),1).replace('.','').replace(',','.')}"></div><div><label>Tema (si es nuevo)</label><select id="mTh">${Object.entries(THEMES).map(([k,v])=>`<option value="${k}">${v}</option>`).join('')}</select></div></div><button class="btn" onclick="addMov()">Guardar</button></div>`}
-function formRot(){return`<div class="card"><h2>Rotación (vendo A y compro B)</h2><p class="help">Queda registrada como un par, y la Mesa te muestra después si la rotación sumó o restó.</p><b class="s">Sale</b>${movFields('ra')}<b class="s">Entra</b>${movFields('rb')}<div class="f"><div><label>CCL del día</label><input id="rC" type="number" step="any" value="${num(ccl(),1).replace('.','').replace(',','.')}"></div><div><label>Tema de lo que entra</label><select id="rTh">${Object.entries(THEMES).map(([k,v])=>`<option value="${k}">${v}</option>`).join('')}</select></div></div><button class="btn" onclick="addRot()">Guardar rotación</button></div>`}
-function readMov(p,type,c,theme){const v=id=>document.getElementById(p+id).value;const broker=v('B'),sym=v('S').trim().toUpperCase(),qty=+v('Q'),px=+v('P');if(!sym||!(qty>0)||!(px>0)){alert('Completá ticker, cantidad y precio');return null}
+function formFlow(){const o=BUCKETS.map(d=>`<option>${d}</option>`).join('');return`<div class="card"><h2>Aporte o traspaso de plata</h2><p class="help"><b>Aporte</b>: plata nueva que entra a la cartera (los US$ ${num(S.plan.mensual)} del mes). <b>Traspaso</b>: mover plata que ya contaste, por ejemplo del Efectivo o de Investor Trust a un broker para comprar. <b>Retiro</b>: plata que sacás de la cartera.</p><div class="f"><div><label>Fecha</label><input id="fD" type="date" value="${today()}" onchange="fillMep('fD','fC','fH')"></div><div><label>Monto</label><input id="fU" type="number" step="any" value="${S.plan.mensual}"></div><div><label>Moneda</label><select id="fM"><option value="USD">Dólares</option><option value="ARS">Pesos</option></select></div><div><label>Dólar del día (MEP)</label><input id="fC" type="number" step="any" value="${mepToday()}"></div><div><label>Sale de</label><select id="fS"><option value="nuevo">Plata nueva (aporte)</option>${o}</select></div><div><label>Va a</label><select id="fT">${o}<option value="retiro">Retiro (sale de la cartera)</option></select></div><div><label>Nota</label><input id="fN" placeholder="opcional"></div></div><p class="help" id="fH">Si cargás en pesos, se pasa a dólares con el MEP de la fecha.</p><button class="btn" onclick="addFlow()">Guardar</button></div>`}
+function addFlow(){const v=id=>document.getElementById(id).value;const amt=+v('fU'),cur=v('fM')==='ARS'?'ARS':'USD',c=+v('fC'),src=v('fS'),dest=v('fT');if(!(amt>0)){alert('Cargá el monto');return}if(cur==='ARS'&&!(c>0)){alert('Falta el dólar MEP de esa fecha. Cargalo en "Dólar del día".');return}const u=cur==='ARS'?amt/c:amt;if(src===dest){alert('Origen y destino no pueden ser el mismo');return}if(src==='nuevo'&&dest==='retiro'){alert('Elegí de dónde sale la plata que retirás');return}S.flows.push({id:'f'+Date.now(),date:v('fD')||today(),usd:u,ars:cur==='ARS'?amt:null,mep:cur==='ARS'?c:null,src,dest,note:v('fN').trim()});save();MVIEW='lista';render()}
+function delFlow(id){if(!confirm('¿Borrar este registro?'))return;S.flows=S.flows.filter(f=>f.id!==id);save();render()}
+function flowsCard(){const fl=(S.flows||[]).slice().sort((a,b)=>b.date.localeCompare(a.date));if(!fl.length)return'';return`<div class="card"><h2>Aportes y traspasos <small>aportado neto ${usd(aportado())}</small></h2><div class="tw"><table><tr><th>Fecha</th><th>Tipo</th><th>De → a</th><th>US$</th><th></th></tr>${fl.map(f=>`<tr><td>${f.date.slice(8,10)}/${f.date.slice(5,7)}/${f.date.slice(2,4)}</td><td class="${f.src==='nuevo'?'g':f.dest==='retiro'?'r':'mut'}">${f.src==='nuevo'?'aporte':f.dest==='retiro'?'retiro':'traspaso'}</td><td>${f.src==='nuevo'?'plata nueva':esc(f.src)} → ${f.dest==='retiro'?'afuera':esc(f.dest)}${f.note?`<div class="xs mut">${esc(f.note)}</div>`:''}</td><td>${usd(f.usd)}${f.ars?`<div class="xs mut">${ars(f.ars)} a ${num(f.mep,0)}</div>`:''}</td><td><button class="btn sec sm" onclick="delFlow('${f.id}')">×</button></td></tr>`).join('')}</table></div></div>`}
+const HELP_MON='Cargá el precio en la moneda en que operaste. En pesos, la Mesa lo pasa a dólares con el MEP de la fecha. En dólares (especie D) queda tal cual. Ticker sin la D final. Binance siempre va en dólares.';
+function mepToday(){return M.mep?M.mep.toFixed(1):''}
+/* MEP de una fecha: hoy = dolarapi en vivo; fechas pasadas = argentinadatos (queda guardado) */
+async function mepOf(d){if(!d)return null;if(d>=today())return M.mep||null;const k='mesa27_mep_'+d;const c=+localGet(k);if(c>0)return c;
+  try{const j=await getJ('https://api.argentinadatos.com/v1/cotizaciones/dolares/bolsa/'+d.replace(/-/g,'/'),8000);const v=(j.compra+j.venta)/2;if(v>0){localSet(k,String(v));return v}}catch(e){}return null}
+async function fillMep(dId,cId,hId){const g=id=>document.getElementById(id);const d=g(dId).value,c=g(cId),h=g(hId);if(!c||!d)return;if(h)h.textContent='Buscando el MEP de esa fecha…';const v=await mepOf(d);if(g(dId).value!==d)return;const f=d.slice(8,10)+'/'+d.slice(5,7)+'/'+d.slice(0,4);
+  if(v){c.value=v.toFixed(1);if(h)h.textContent='MEP del '+f+': '+num(v,1)+'. Solo se usa si cargás en pesos.'}else{c.value='';if(h)h.textContent='No pude traer el MEP del '+f+'. Cargalo a mano en "Dólar del día".'}}
+function movFields(p,cId,hId){return`<div class="f"><div><label>Fecha</label><input id="${p}D" type="date" value="${today()}"${cId?` onchange="fillMep('${p}D','${cId}','${hId}')"`:''}></div><div><label>Broker</label><select id="${p}B"><option>IOL</option><option>Santander</option><option>Binance</option></select></div><div><label>Ticker</label><input id="${p}S" placeholder="ASML"></div><div><label>Cantidad</label><input id="${p}Q" type="number" step="any"></div><div><label>Moneda</label><select id="${p}U"><option value="ARS">Pesos</option><option value="USD">Dólares</option></select></div><div><label>Precio por unidad</label><input id="${p}P" type="number" step="any"></div></div>`}
+function formMov(){return`<div class="card"><h2>Registrar compra / venta</h2>${movFields('m','mC','mH')}<div class="f"><div><label>Operación</label><select id="mT"><option value="compra">Compra</option><option value="venta">Venta</option></select></div><div><label>Dólar del día (MEP)</label><input id="mC" type="number" step="any" value="${mepToday()}"></div><div><label>Tema (si es nuevo)</label><select id="mTh">${Object.entries(THEMES).map(([k,v])=>`<option value="${k}">${v}</option>`).join('')}</select></div></div><p class="help" id="mH">${HELP_MON}</p><button class="btn" onclick="addMov()">Guardar</button></div>`}
+function formRot(){return`<div class="card"><h2>Rotación (vendo A y compro B)</h2><p class="help">Queda registrada como un par, y la Mesa te muestra después si la rotación sumó o restó.</p><b class="s">Sale</b>${movFields('ra','rC','rH')}<b class="s">Entra</b>${movFields('rb')}<div class="f"><div><label>Dólar del día (MEP)</label><input id="rC" type="number" step="any" value="${mepToday()}"></div><div><label>Tema de lo que entra</label><select id="rTh">${Object.entries(THEMES).map(([k,v])=>`<option value="${k}">${v}</option>`).join('')}</select></div></div><p class="help" id="rH">${HELP_MON} En la rotación vale la fecha de lo que sale.</p><button class="btn" onclick="addRot()">Guardar rotación</button></div>`}
+function readMov(p,type,c,theme){const v=id=>document.getElementById(p+id).value;const broker=v('B'),qty=+v('Q'),px=+v('P');let sym=v('S').trim().toUpperCase();if(!sym||!(qty>0)||!(px>0)){alert('Completá ticker, cantidad y precio');return null}
+  const cur=broker==='Binance'||v('U')==='USD'?'USD':'ARS';
+  if(cur==='ARS'&&!(c>0)){alert('Falta el dólar MEP de esa fecha. Cargalo en "Dólar del día".');return null}
+  /* NVDAD → NVDA: la especie D es el mismo papel */
+  if(broker!=='Binance'&&sym.length>3&&sym.endsWith('D')&&sym!=='YPFD'&&!S.positions.some(q=>q.sym===sym)&&(M.ced[sym.slice(0,-1)]||S.positions.some(q=>q.sym===sym.slice(0,-1))))sym=sym.slice(0,-1);
   const kind=broker==='Binance'?'cripto':(sym==='YPFD'||(M.stk[sym]&&!M.ced[sym]))?'accion':'cedear';
-  return{id:'m'+Date.now()+Math.random().toString(36).slice(2,6),date:v('D'),broker,sym,qty,type,kind,theme,ccl:c,priceArs:kind==='cripto'?null:px,pxUsd:kind==='cripto'?px:null}}
-function addMov(){const c=+document.getElementById('mC').value||ccl();const m=readMov('m',document.getElementById('mT').value,c,document.getElementById('mTh').value);if(!m)return;
+  return{id:'m'+Date.now()+Math.random().toString(36).slice(2,6),date:v('D')||today(),broker,sym,qty,type,kind,theme,cur,ccl:c>0?c:null,priceArs:cur==='ARS'?px:null,pxUsd:cur==='USD'?px:null}}
+function addMov(){const c=+document.getElementById('mC').value;const m=readMov('m',document.getElementById('mT').value,c,document.getElementById('mTh').value);if(!m)return;
   if(m.type==='venta'){const h=holdings().find(h=>h.id===m.broker+'_'+m.sym);if(!h||h.qty<m.qty-1e-9){alert('No tenés esa cantidad en '+m.broker);return}}
   S.movs.push(m);save();MVIEW='lista';render()}
-function addRot(){const c=+document.getElementById('rC').value||ccl();const a=readMov('ra','venta',c,null),b=readMov('rb','compra',c,document.getElementById('rTh').value);if(!a||!b)return;const h=holdings().find(h=>h.id===a.broker+'_'+a.sym);if(!h||h.qty<a.qty-1e-9){alert('No tenés esa cantidad de '+a.sym);return}const r='r'+Date.now();a.rotId=r;b.rotId=r;b.date=a.date;S.movs.push(a,b);save();MVIEW='lista';render()}
+function addRot(){const c=+document.getElementById('rC').value;const a=readMov('ra','venta',c,null),b=readMov('rb','compra',c,document.getElementById('rTh').value);if(!a||!b)return;const h=holdings().find(h=>h.id===a.broker+'_'+a.sym);if(!h||h.qty<a.qty-1e-9){alert('No tenés esa cantidad de '+a.sym);return}const r='r'+Date.now();a.rotId=r;b.rotId=r;b.date=a.date;S.movs.push(a,b);save();MVIEW='lista';render()}
 function delMov(id){const m=S.movs.find(x=>x.id===id);if(!confirm('¿Borrar este movimiento'+(m?.rotId?' (y su par de rotación)':'')+'?'))return;S.movs=S.movs.filter(x=>x.id!==id&&!(m.rotId&&x.rotId===m.rotId));save();render()}
 function rotations(){const g={};S.movs.filter(m=>m.rotId).forEach(m=>{(g[m.rotId]=g[m.rotId]||{})[m.type]=m});
-  return Object.values(g).filter(x=>x.venta&&x.compra).map(({venta:a,compra:b})=>{const pa={kind:a.kind,sym:a.sym,basePx:a.priceArs||a.pxUsd},pb={kind:b.kind,sym:b.sym,basePx:b.priceArs||b.pxUsd};return{date:a.date,from:a.sym,to:b.sym,now:b.qty*priceUsd(pb),alt:a.qty*priceUsd(pa)}})}
+  return Object.values(g).filter(x=>x.venta&&x.compra).map(({venta:a,compra:b})=>{const bp=x=>x.kind==='cripto'?x.pxUsd:movArs(x);const pa={kind:a.kind,sym:a.sym,basePx:bp(a)},pb={kind:b.kind,sym:b.sym,basePx:bp(b)};return{date:a.date,from:a.sym,to:b.sym,now:b.qty*priceUsd(pb),alt:a.qty*priceUsd(pa)}})}
 
 /* ---------- Trading ---------- */
 function tradeStats(){const tr=S.trading;const closed=tr.trades.filter(t=>t.exit!=null);
@@ -423,11 +487,12 @@ function closeTrade(id){const t=S.trading.trades.find(x=>x.id===id);const c=curP
 
 /* ---------- Ajustes ---------- */
 function rAjustes(){return`<div class="card"><h2>Caja por broker</h2>${Object.keys(S.cash).map(b=>`<div class="f"><div><label>${b} US$</label><input type="number" step="any" value="${S.cash[b].usd}" onchange="S.cash['${b}'].usd=+this.value;save()"></div><div><label>${b} ARS</label><input type="number" step="any" value="${S.cash[b].ars}" onchange="S.cash['${b}'].ars=+this.value;save()"></div></div>`).join('')}
-  <div class="f"><div><label>Efectivo fuera de brokers US$ (parte de los ~80k)</label><input type="number" value="${S.extraCash||0}" onchange="S.extraCash=+this.value;save()"></div></div></div>
+  <div class="f"><div><label>Efectivo fuera de brokers US$ (saldo en la base)</label><input type="number" value="${S.extraCash||0}" onchange="S.extraCash=+this.value;save()"></div></div></div>
+  <div class="card"><h2>Plan</h2><div class="f"><div><label>Aporte mensual US$</label><input type="number" value="${S.plan.mensual}" onchange="S.plan.mensual=+this.value;save();render()"></div><div><label>Aportes desde</label><input type="month" value="${S.plan.desde}" onchange="if(this.value){S.plan.desde=this.value;save();render()}"></div><div><label>Meta US$</label><input type="number" value="${S.plan.meta}" onchange="S.plan.meta=+this.value;save();render()"></div><div><label>Fecha de la meta</label><input type="month" value="${S.plan.hasta}" onchange="if(this.value){S.plan.hasta=this.value;save();render()}"></div><div><label>Total de arranque US$</label><input type="number" value="${S.plan.baseTotal??''}" onchange="S.plan.baseTotal=this.value===''?null:+this.value;save();render()"></div></div><p class="help">El total de arranque se fija solo la primera vez que cargan los precios. Es el punto de partida del camino a la meta.</p></div>
   <div class="card"><h2>Investor Trust (US$, manual)</h2>${S.it.map((x,i)=>`<div class="f"><input value="${esc(x.n)}" onchange="S.it[${i}].n=this.value;save()"><input type="number" value="${x.usd}" onchange="S.it[${i}].usd=+this.value;save()"></div>`).join('')}</div>
-  <div class="card"><h2>Mercado</h2><div class="f"><div><label>CCL manual (vacío = dolarapi)</label><input value="${esc(S.settings.cclManual)}" onchange="S.settings.cclManual=this.value;save();render()"></div></div>
+  <div class="card"><h2>Mercado</h2><div class="f"><div><label>Dólar para valuar</label><select onchange="S.settings.fxMode=this.value;save();render()"><option value="mep"${S.settings.fxMode!=='ccl'?' selected':''}>MEP (recomendado)</option><option value="ccl"${S.settings.fxMode==='ccl'?' selected':''}>CCL</option></select></div><div><label>Dólar manual (vacío = automático)</label><input value="${esc(S.settings.cclManual)}" onchange="S.settings.cclManual=this.value;save();render()"></div></div>
   <label>Proxies para técnicos (ticker=EEUU; vacío = sin datos)</label><input value="${Object.entries(S.settings.proxies).map(([k,v])=>k+'='+v).join(', ')}" onchange="S.settings.proxies=Object.fromEntries(this.value.split(',').map(s=>s.trim()).filter(Boolean).map(s=>s.split('=').map(x=>x.trim())));save();refreshTech()">
-  <p class="help">Estado: CCL ${M.status.ccl?'✓':'✗'} · CEDEARs ${M.status.ced?'✓':'✗'} · cripto ${M.status.cg?'✓':'✗'} · técnicos ${M.status.hist||0} tickers</p>
+  <p class="help">Versión 2.1 · base 7/12/2026 · Estado: MEP ${M.status.mep?'✓':'✗'} · CCL ${M.status.ccl?'✓':'✗'} · CEDEARs ${M.status.ced?'✓':'✗'} · cripto ${M.status.cg?'✓':'✗'} · técnicos ${M.status.hist||0} tickers</p>
   <button class="btn sec sm" onclick="clearHist()">Forzar recarga de historiales</button></div>
   <div class="card"><h2>Sincronización (Firebase, opcional)</h2><p class="help">Pegá el objeto de configuración de tu proyecto Firebase (el mismo de la Mesa anterior: mesa-maxi). Se guarda en Firestore <code>mesas/${esc(S.settings.mesaId)}</code>.</p>
   <textarea id="fbCfg" rows="5" placeholder='{"apiKey":"...","projectId":"mesa-maxi",...}'>${esc(S.settings.firebase)}</textarea>
@@ -436,9 +501,9 @@ function rAjustes(){return`<div class="card"><h2>Caja por broker</h2>${Object.ke
   <p class="help" id="fbSt">${FB.db?'Conectado ✓':'No conectado'}</p></div>
   <div class="card"><h2>Respaldo</h2><button class="btn sec" onclick="exportJ()">Exportar JSON</button> <label class="btn sec" style="display:inline-block;width:auto;color:var(--tx)">Importar<input type="file" accept=".json" style="display:none" onchange="importJ(this)"></label>
   <p class="help">Guardá un respaldo antes de cambios grandes.</p>
-  <button class="btn red sm" style="margin-top:10px" onclick="if(confirm('¿Volver a la base 11/11 y borrar movimientos, trades y ajustes?')){S=structuredClone(BASE);save();render()}">Reiniciar a la base</button></div>`}
+  <button class="btn red sm" style="margin-top:10px" onclick="if(confirm('¿Volver a la base del 7/12 y borrar movimientos, aportes, trades y ajustes?')){S=structuredClone(BASE);save();render()}">Reiniciar a la base</button></div>`}
 function exportJ(){const b=new Blob([JSON.stringify(S,null,1)],{type:'application/json'});const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download='mesa2027-'+today()+'.json';a.click()}
-function importJ(inp){const f=inp.files[0];if(!f)return;f.text().then(t=>{try{const j=JSON.parse(t);if(!j.v)throw 0;S=merge(structuredClone(BASE),j);save();render();alert('Importado ✓')}catch(e){alert('Archivo inválido')}})}
+function importJ(inp){const f=inp.files[0];if(!f)return;f.text().then(t=>{try{const j=JSON.parse(t);const o=adopt(j);if(!o)throw 0;S=o;save();render();alert('Importado ✓')}catch(e){alert('Archivo inválido')}})}
 function clearHist(){Object.keys(localStorage).filter(k=>k.startsWith(HKEY)).forEach(k=>localStorage.removeItem(k));refreshTech()}
 function addAgenda(){const d=document.getElementById('agD').value,s=document.getElementById('agS').value.trim().toUpperCase(),t=document.getElementById('agT').value.trim();if(!d||!s)return;S.agenda.push({date:d,sym:s,text:t||'Evento'});save();render()}
 
@@ -450,12 +515,12 @@ async function fbInit(){if(FB.db||!S.settings.firebase)return;try{const cfg=JSON
   firebase.initializeApp(cfg);FB.db=firebase.firestore()}catch(e){console.warn('firebase',e)}}
 function saveFb(){S.settings.firebase=document.getElementById('fbCfg').value.trim();S.settings.mesaId=document.getElementById('fbId').value.trim()||'maxi-2027';localSet(KEY,JSON.stringify(S));fbInit().then(()=>{document.getElementById('fbSt').textContent=FB.db?'Conectado ✓':'No se pudo conectar';cloudPull()})}
 let pushT=null;function cloudPush(){if(!FB.db)return;clearTimeout(pushT);pushT=setTimeout(()=>FB.db.collection('mesas').doc(S.settings.mesaId).set({json:JSON.stringify(S),ts:S.ts}).catch(e=>console.warn(e)),800)}
-async function cloudPull(force){if(!FB.db)return;try{const d=await FB.db.collection('mesas').doc(S.settings.mesaId).get();if(d.exists){const r=d.data();if(force||(r.ts||0)>(S.ts||0)){const keepFb=S.settings.firebase;S=merge(structuredClone(BASE),JSON.parse(r.json));S.settings.firebase=keepFb;localSet(KEY,JSON.stringify(S));render()}}else cloudPush()}catch(e){console.warn(e)}}
+async function cloudPull(force){if(!FB.db)return;try{const d=await FB.db.collection('mesas').doc(S.settings.mesaId).get();if(d.exists){const r=d.data();if(force||(r.ts||0)>(S.ts||0)){const j=JSON.parse(r.json);const old=(j.v||0)<BASE.v;if(old&&S.ts&&!force){cloudPush();return}const keepFb=S.settings.firebase;S=adopt(j)||S;S.settings.firebase=keepFb;localSet(KEY,JSON.stringify(S));if(old)save();render()}}else cloudPush()}catch(e){console.warn(e)}}
 
 /* ---------- Arranque ---------- */
 async function refreshTech(){setStatus('calculando técnicos…');await loadTech();render();stamp()}
-function stamp(){const h=new Date().toLocaleTimeString('es-AR',{hour:'2-digit',minute:'2-digit'});setStatus(`${M.status.ced?'●':'○'} ${h}<br>CCL ${num(ccl(),1)}`)}
-async function boot(){render();fbInit().then(()=>cloudPull());await loadLive();render();setStatus('historiales…');await loadTech();render();stamp()}
+function stamp(){const h=new Date().toLocaleTimeString('es-AR',{hour:'2-digit',minute:'2-digit'});setStatus(`${M.status.ced?'●':'○'} ${h}<br>${fxName()} ${num(ccl(),1)}`)}
+async function boot(){render();fbInit().then(()=>cloudPull());await loadLive();if(S.plan.baseTotal==null&&M.status.ced&&(M.mep||M.ccl)){S.plan.baseTotal=Math.round(totals().total);save()}render();setStatus('historiales…');await loadTech();render();stamp()}
 boot();
 setInterval(async()=>{await loadLive();if(!document.querySelector('input:focus,select:focus,textarea:focus'))render();stamp()},5*60*1000);
 </script>
