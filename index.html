@@ -209,6 +209,7 @@ function priceUsd(h){
 }
 function priceArs(h){const l=(h.kind==='accion'?M.stk:M.ced)[h.sym];return l&&l.c>0?l.c:(h.lastPx||h.basePx)}
 function dayChg(h){if(h.kind==='cripto'){const x=M.cg[CG[h.sym]];return x?x.usd_24h_change/100:null}const l=(h.kind==='accion'?M.stk:M.ced)[h.sym];return l?l.pct_change/100:null}
+let REALIZED=0;
 function holdings(){
   const m={};S.positions.forEach(p=>{m[p.id]={...p,cost:p.ppcUsd!=null?p.ppcUsd*p.qty:null,realized:0}});
   [...S.movs].sort((a,b)=>a.date.localeCompare(b.date)).forEach(mv=>{
@@ -218,6 +219,7 @@ function holdings(){
     if(mv.type==='compra'){if(h.cost!=null)h.cost+=mv.qty*pu;h.qty+=mv.qty;h.lastPx=h.kind==='cripto'?h.lastPx:movArs(mv)}
     else{const q=Math.min(mv.qty,h.qty);if(h.cost!=null&&h.qty>0){const avg=h.cost/h.qty;h.realized+=q*(pu-avg);h.cost-=avg*q}h.qty-=q}
   });
+  REALIZED=Object.values(m).reduce((a,h)=>a+(h.realized||0),0);
   return Object.values(m).filter(h=>h.qty>1e-9).map(h=>{const pu=priceUsd(h);return{...h,pu,val:h.qty*pu,ppc:h.cost!=null&&h.qty?h.cost/h.qty:null}})
 }
 function consolidated(){
@@ -248,6 +250,32 @@ function totals(){
   const th={};hs.forEach(h=>th[h.theme]=(th[h.theme]||0)+h.val);
   const sem={verde:0,amarillo:0,rojo:0,nd:0};hs.forEach(h=>{const t=T(h.sym);sem[t?t.sem:'nd']+=h.val});
   return{hs,by,cb,cash,inv,activa:inv+cash,it,ef,caja:cash+it+ef,btc,cri,th,sem,total:inv+cash+it+ef}
+}
+
+/* ---------- Resultado: lo que vale hoy contra lo que pagaste (todo en US$) ---------- */
+function pnl(t){
+  const by={},pap={};let cost=0,val=0,sinVal=0;const sin=[];
+  t.hs.forEach(h=>{
+    const b=by[h.broker]||(by[h.broker]={cost:0,val:0,sin:0});
+    const k=pap[h.sym]||(pap[h.sym]={sym:h.sym,cost:0,val:0,ok:true,br:[]});k.br.push(h.broker[0]);
+    if(h.cost==null){k.ok=false;k.valSin=(k.valSin||0)+h.val;b.sin+=h.val;sinVal+=h.val;sin.push(h.broker[0]+'·'+h.sym);return}
+    b.cost+=h.cost;b.val+=h.val;k.cost+=h.cost;k.val+=h.val;cost+=h.cost;val+=h.val});
+  const rows=Object.values(pap).map(k=>({...k,gain:k.val-k.cost,pct:k.cost>0?k.val/k.cost-1:null})).sort((a,b)=>b.gain-a.gain);
+  return{cost,val,gain:val-cost,pct:cost>0?val/cost-1:null,by,rows,sin,sinVal,real:REALIZED}
+}
+function sgn(n,d=0){return n==null||isNaN(n)?'—':(n>0?'+':n<0?'−':'')+'US$ '+nf(d).format(Math.abs(n))}
+function rResultado(t){
+  const r=pnl(t);const row=(n,c,v)=>{const g=v-c;return`<tr><td><b>${n}</b></td><td>${usd(c)}</td><td>${usd(v)}</td><td class="${cls(g)}">${sgn(g)}</td><td class="${cls(g)}">${c>0?pct(v/c-1):'—'}</td></tr>`};
+  return`<div class="card"><h2>Resultado de la cartera <small>hoy contra lo que pagaste</small></h2>
+    <div class="big ${cls(r.gain)}">${sgn(r.gain)} <span style="font-size:17px">${r.pct!=null?pct(r.pct):''}</span></div>
+    <div class="grid" style="margin-top:10px"><div class="kpi"><div class="l">Pagaste</div><div class="v">${usd(r.cost)}</div></div><div class="kpi"><div class="l">Vale hoy</div><div class="v">${usd(r.val)}</div></div>${Math.abs(r.real)>=0.5?`<div class="kpi"><div class="l">Ya realizado en ventas</div><div class="v ${cls(r.real)}">${sgn(r.real)}</div></div>`:''}</div>
+    ${r.sin.length?`<div class="al y" style="margin-top:10px">Sin PPC cargado: ${r.sin.join(', ')} (${usd(r.sinVal)}). No entran en esta cuenta. Se cargan en la pestaña Cargar PPC.</div>`:''}
+    <details><summary>¿Cómo leer esto?</summary><p class="help">Todo en dólares (${fxName()}). <b>Pagaste</b> = precio promedio de compra × cantidad. <b>Vale hoy</b> = precio actual × cantidad. La diferencia es ganancia o pérdida <b>no realizada</b>: existe en los papeles, no en el bolsillo, hasta que vendas. No incluye la caja, Investor Trust ni el efectivo. El resultado es tan exacto como el PPC cargado: si un PPC es estimado, su resultado también.</p></details>
+  </div>
+  <div class="card"><h2>Por broker</h2><div class="tw"><table><tr><th>Broker</th><th>Pagaste</th><th>Vale hoy</th><th>Resultado</th><th>%</th></tr>${['IOL','Santander','Binance'].filter(b=>r.by[b]).map(b=>row(b,r.by[b].cost,r.by[b].val)).join('')}${row('Total',r.cost,r.val)}</table></div></div>
+  <div class="card"><h2>Por papel <small>de la que más gana a la que más pierde</small></h2><div class="tw"><table><tr><th>Ticker</th><th>Pagaste</th><th>Vale hoy</th><th>Resultado</th><th>%</th></tr>
+  ${r.rows.map(k=>`<tr><td>${semDot(T(k.sym))}<b>${k.sym}</b><div class="xs mut">${[...new Set(k.br)].join(' + ')}${k.ok?'':' · falta un PPC'}</div></td><td>${k.cost>0?usd(k.cost):'—'}</td><td>${k.cost>0?usd(k.val):usd(k.valSin||0)}</td><td class="${cls(k.gain)}">${k.cost>0?sgn(k.gain):'<span class="mut xs">sin PPC</span>'}</td><td class="${cls(k.gain)}">${k.pct!=null?pct(k.pct):'—'}</td></tr>`).join('')}
+  </table></div></div>`
 }
 
 /* ---------- Plan: camino a la meta ---------- */
@@ -309,6 +337,7 @@ function rInicio(){
     <div class="grid" style="margin-top:10px">
       ${['IOL','Santander','Binance'].map(b=>`<div class="kpi"><div class="l">${b}</div><div class="v">${usd(t.by[b])}</div></div>`).join('')}
       <div class="kpi"><div class="l">Caja sin invertir</div><div class="v">${usd(t.caja)}</div></div>
+      ${(r=>`<div class="kpi" onclick="CVIEW='res';localSet('mesa27_cview','res');go('cartera')" style="cursor:pointer"><div class="l">Resultado vs. lo que pagaste ›</div><div class="v ${cls(r.gain)}">${sgn(r.gain)} <span class="xs">${r.pct!=null?pct(r.pct):''}</span></div></div>`)(pnl(t))}
     </div></div>
 
   ${planCard(t)}
@@ -361,7 +390,8 @@ function alerts(t){
 let CVIEW=localGet('mesa27_cview')||'tabla';
 function rCartera(){
   const cons=consolidated(),t=totals();
-  const seg=`<div class="seg">${[['tabla','Tabla'],['mapa','Mapa'],['broker','Por broker'],['ppc','Cargar PPC']].map(([k,l])=>`<button class="${CVIEW===k?'on':''}" onclick="CVIEW='${k}';localSet('mesa27_cview','${k}');render()">${l}</button>`).join('')}</div>`;
+  const seg=`<div class="seg">${[['res','Resultado'],['tabla','Tabla'],['mapa','Mapa'],['broker','Por broker'],['ppc','Cargar PPC']].map(([k,l])=>`<button class="${CVIEW===k?'on':''}" onclick="CVIEW='${k}';localSet('mesa27_cview','${k}');render()">${l}</button>`).join('')}</div>`;
+  if(CVIEW==='res')return seg+rResultado(t);
   if(CVIEW==='mapa')return seg+`<div class="card"><h2>Mapa de tu cartera <small>tamaño = peso · color = tendencia</small></h2>${treemap(cons,t.inv)}</div>`;
   if(CVIEW==='broker')return seg+['IOL','Santander','Binance'].map(b=>{const hs=t.hs.filter(h=>h.broker===b).sort((x,y)=>y.val-x.val);const c=t.cb[b]||0;return`<div class="card"><h2>${b} <small>${usd(t.by[b])}</small></h2><div class="tw"><table><tr><th>Ticker</th><th>Cant.</th><th>Precio</th><th>US$</th></tr>${hs.map(h=>`<tr><td>${semDot(T(h.sym))}${h.sym}</td><td>${num(h.qty,h.kind==='cripto'?4:0)}</td><td>${h.kind==='cripto'?usd(h.pu,0):ars(priceArs(h))}</td><td>${usd(h.val)}</td></tr>`).join('')}${Math.abs(c)>=0.5?`<tr><td class="mut">Caja</td><td></td><td></td><td class="${c<0?'r':''}">${usd(c)}</td></tr>`:''}</table></div></div>`}).join('')+`<div class="card"><h2>Investor Trust <small>${usd(t.it)} · fondo de liquidez, cuenta como caja</small></h2><table>${S.it.map(x=>`<tr><td>${esc(x.n)}</td><td>${usd(+x.usd)}</td></tr>`).join('')}</table><p class="help">Valores manuales. Se editan en Ajustes.</p></div><div class="card"><h2>Efectivo fuera de brokers <small>${usd(t.ef)}</small></h2><p class="help">Plata líquida que no está en ningún broker. Cuando la mandes a invertir, registralo en Movimientos → Aporte / traspaso (sale de Efectivo, va al broker).</p></div>`;
   if(CVIEW==='ppc'){const hs=t.hs.filter(h=>h.kind!=='cripto'||true);return seg+`<div class="card"><h2>Precio promedio de compra (US$) <small>para ver ganancia real</small></h2><p class="help">Cargá el PPC en dólares por CEDEAR (o por unidad en cripto). Si solo sabés el PPC en pesos, dividilo por el dólar MEP del día de compra.</p><div class="tw"><table><tr><th>Posición</th><th>Cant.</th><th>PPC US$</th></tr>${hs.map(h=>`<tr><td>${h.broker[0]} · ${h.sym}</td><td>${num(h.qty,h.kind==='cripto'?4:0)}</td><td><input style="width:100px;text-align:right" type="number" step="any" value="${h.ppc!=null?+h.ppc.toFixed(4):''}" onchange="setPpc('${h.id}',this.value)"></td></tr>`).join('')}</table></div></div>`}
@@ -492,7 +522,7 @@ function rAjustes(){return`<div class="card"><h2>Caja por broker</h2>${Object.ke
   <div class="card"><h2>Investor Trust (US$, manual)</h2>${S.it.map((x,i)=>`<div class="f"><input value="${esc(x.n)}" onchange="S.it[${i}].n=this.value;save()"><input type="number" value="${x.usd}" onchange="S.it[${i}].usd=+this.value;save()"></div>`).join('')}</div>
   <div class="card"><h2>Mercado</h2><div class="f"><div><label>Dólar para valuar</label><select onchange="S.settings.fxMode=this.value;save();render()"><option value="mep"${S.settings.fxMode!=='ccl'?' selected':''}>MEP (recomendado)</option><option value="ccl"${S.settings.fxMode==='ccl'?' selected':''}>CCL</option></select></div><div><label>Dólar manual (vacío = automático)</label><input value="${esc(S.settings.cclManual)}" onchange="S.settings.cclManual=this.value;save();render()"></div></div>
   <label>Proxies para técnicos (ticker=EEUU; vacío = sin datos)</label><input value="${Object.entries(S.settings.proxies).map(([k,v])=>k+'='+v).join(', ')}" onchange="S.settings.proxies=Object.fromEntries(this.value.split(',').map(s=>s.trim()).filter(Boolean).map(s=>s.split('=').map(x=>x.trim())));save();refreshTech()">
-  <p class="help">Versión 2.2 · base 7/12/2026 · Estado: MEP ${M.status.mep?'✓':'✗'} · CCL ${M.status.ccl?'✓':'✗'} · CEDEARs ${M.status.ced?'✓':'✗'} · cripto ${M.status.cg?'✓':'✗'} · técnicos ${M.status.hist||0} tickers</p>
+  <p class="help">Versión 2.3 · base 7/12/2026 · Estado: MEP ${M.status.mep?'✓':'✗'} · CCL ${M.status.ccl?'✓':'✗'} · CEDEARs ${M.status.ced?'✓':'✗'} · cripto ${M.status.cg?'✓':'✗'} · técnicos ${M.status.hist||0} tickers</p>
   <button class="btn sec sm" onclick="clearHist()">Forzar recarga de historiales</button></div>
   <div class="card"><h2>Sincronización entre dispositivos</h2><p class="help">Ya viene conectada a tu proyecto Firebase <b>mesa-maxi</b>: no hay que pegar nada. Todo lo que cargás se guarda en la nube (<code>mesas/${esc(S.settings.mesaId)}</code>) y aparece en cualquier dispositivo donde abras la Mesa. El cuadro de abajo es solo para usar otro proyecto.</p>
   <textarea id="fbCfg" rows="5" placeholder="Vacío = proyecto mesa-maxi (incluido)">${esc(S.settings.firebase)}</textarea>
