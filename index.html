@@ -492,13 +492,13 @@ function rAjustes(){return`<div class="card"><h2>Caja por broker</h2>${Object.ke
   <div class="card"><h2>Investor Trust (US$, manual)</h2>${S.it.map((x,i)=>`<div class="f"><input value="${esc(x.n)}" onchange="S.it[${i}].n=this.value;save()"><input type="number" value="${x.usd}" onchange="S.it[${i}].usd=+this.value;save()"></div>`).join('')}</div>
   <div class="card"><h2>Mercado</h2><div class="f"><div><label>Dólar para valuar</label><select onchange="S.settings.fxMode=this.value;save();render()"><option value="mep"${S.settings.fxMode!=='ccl'?' selected':''}>MEP (recomendado)</option><option value="ccl"${S.settings.fxMode==='ccl'?' selected':''}>CCL</option></select></div><div><label>Dólar manual (vacío = automático)</label><input value="${esc(S.settings.cclManual)}" onchange="S.settings.cclManual=this.value;save();render()"></div></div>
   <label>Proxies para técnicos (ticker=EEUU; vacío = sin datos)</label><input value="${Object.entries(S.settings.proxies).map(([k,v])=>k+'='+v).join(', ')}" onchange="S.settings.proxies=Object.fromEntries(this.value.split(',').map(s=>s.trim()).filter(Boolean).map(s=>s.split('=').map(x=>x.trim())));save();refreshTech()">
-  <p class="help">Versión 2.1 · base 7/12/2026 · Estado: MEP ${M.status.mep?'✓':'✗'} · CCL ${M.status.ccl?'✓':'✗'} · CEDEARs ${M.status.ced?'✓':'✗'} · cripto ${M.status.cg?'✓':'✗'} · técnicos ${M.status.hist||0} tickers</p>
+  <p class="help">Versión 2.2 · base 7/12/2026 · Estado: MEP ${M.status.mep?'✓':'✗'} · CCL ${M.status.ccl?'✓':'✗'} · CEDEARs ${M.status.ced?'✓':'✗'} · cripto ${M.status.cg?'✓':'✗'} · técnicos ${M.status.hist||0} tickers</p>
   <button class="btn sec sm" onclick="clearHist()">Forzar recarga de historiales</button></div>
-  <div class="card"><h2>Sincronización (Firebase, opcional)</h2><p class="help">Pegá el objeto de configuración de tu proyecto Firebase (el mismo de la Mesa anterior: mesa-maxi). Se guarda en Firestore <code>mesas/${esc(S.settings.mesaId)}</code>.</p>
-  <textarea id="fbCfg" rows="5" placeholder='{"apiKey":"...","projectId":"mesa-maxi",...}'>${esc(S.settings.firebase)}</textarea>
+  <div class="card"><h2>Sincronización entre dispositivos</h2><p class="help">Ya viene conectada a tu proyecto Firebase <b>mesa-maxi</b>: no hay que pegar nada. Todo lo que cargás se guarda en la nube (<code>mesas/${esc(S.settings.mesaId)}</code>) y aparece en cualquier dispositivo donde abras la Mesa. El cuadro de abajo es solo para usar otro proyecto.</p>
+  <textarea id="fbCfg" rows="5" placeholder="Vacío = proyecto mesa-maxi (incluido)">${esc(S.settings.firebase)}</textarea>
   <div class="f" style="margin-top:8px"><div><label>ID de mesa</label><input id="fbId" value="${esc(S.settings.mesaId)}"></div></div>
   <button class="btn" onclick="saveFb()">Guardar y conectar</button> <button class="btn sec" onclick="cloudPull(true)">Traer de la nube</button>
-  <p class="help" id="fbSt">${FB.db?'Conectado ✓':'No conectado'}</p></div>
+  <p class="help" id="fbSt">${fbTxt()}</p></div>
   <div class="card"><h2>Respaldo</h2><button class="btn sec" onclick="exportJ()">Exportar JSON</button> <label class="btn sec" style="display:inline-block;width:auto;color:var(--tx)">Importar<input type="file" accept=".json" style="display:none" onchange="importJ(this)"></label>
   <p class="help">Guardá un respaldo antes de cambios grandes.</p>
   <button class="btn red sm" style="margin-top:10px" onclick="if(confirm('¿Volver a la base del 7/12 y borrar movimientos, aportes, trades y ajustes?')){S=structuredClone(BASE);save();render()}">Reiniciar a la base</button></div>`}
@@ -508,20 +508,35 @@ function clearHist(){Object.keys(localStorage).filter(k=>k.startsWith(HKEY)).for
 function addAgenda(){const d=document.getElementById('agD').value,s=document.getElementById('agS').value.trim().toUpperCase(),t=document.getElementById('agT').value.trim();if(!d||!s)return;S.agenda.push({date:d,sym:s,text:t||'Evento'});save();render()}
 
 /* ---------- Firebase opcional ---------- */
-const FB={db:null};
+const FB={db:null,state:'off',msg:''};
+/* Proyecto mesa-maxi. Es la config pública de la app web (no es una contraseña). */
+const FB_DEFAULT={apiKey:"AIzaSyBg4mAVgCN2lTFeaMhaQ3XFfCnDE8Raav8",authDomain:"mesa-maxi.firebaseapp.com",projectId:"mesa-maxi",storageBucket:"mesa-maxi.firebasestorage.app",messagingSenderId:"162328660757",appId:"1:162328660757:web:0f306f10cb7e02e8cd771c"};
+/* Acepta JSON o el bloque tal cual lo muestra la consola de Firebase (const firebaseConfig = {...};) */
+function parseFbCfg(t){t=String(t||'').trim();if(!t)return null;const a=t.indexOf('{'),b=t.lastIndexOf('}');if(a<0||b<a)return null;t=t.slice(a,b+1);
+  try{return JSON.parse(t)}catch(e){}
+  try{return JSON.parse(t.replace(/([{,]\s*)([A-Za-z_]\w*)\s*:/g,'$1"$2":').replace(/,\s*}/g,'}'))}catch(e){return null}}
+function fbSet(state,msg){FB.state=state;FB.msg=msg||'';const e=document.getElementById('fbSt');if(e)e.textContent=fbTxt();if(typeof stamp==='function'&&M.status.ced!=null)stamp()}
+function fbTxt(){return FB.state==='ok'?'Sincronizada ✓'+(FB.msg?' · '+FB.msg:''):FB.state==='err'?'No sincroniza ✗ · '+FB.msg:'Conectando…'}
+function fbErr(e){const m=String(e&&(e.code||e.message)||e);fbSet('err',/permission/i.test(m)?'Firestore no da permiso: revisar Reglas':/offline|unavailable|network/i.test(m)?'sin conexión':m)}
+function hhmm(){return new Date().toLocaleTimeString('es-AR',{hour:'2-digit',minute:'2-digit'})}
 function loadScript(src){return new Promise((ok,ko)=>{const s=document.createElement('script');s.src=src;s.onload=ok;s.onerror=ko;document.head.appendChild(s)})}
-async function fbInit(){if(FB.db||!S.settings.firebase)return;try{const cfg=JSON.parse(S.settings.firebase);
+async function fbInit(){if(FB.db)return;try{const cfg=parseFbCfg(S.settings.firebase)||FB_DEFAULT;
   await loadScript('https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js');await loadScript('https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js');
-  firebase.initializeApp(cfg);FB.db=firebase.firestore()}catch(e){console.warn('firebase',e)}}
-function saveFb(){S.settings.firebase=document.getElementById('fbCfg').value.trim();S.settings.mesaId=document.getElementById('fbId').value.trim()||'maxi-2027';localSet(KEY,JSON.stringify(S));fbInit().then(()=>{document.getElementById('fbSt').textContent=FB.db?'Conectado ✓':'No se pudo conectar';cloudPull()})}
-let pushT=null;function cloudPush(){if(!FB.db)return;clearTimeout(pushT);pushT=setTimeout(()=>FB.db.collection('mesas').doc(S.settings.mesaId).set({json:JSON.stringify(S),ts:S.ts}).catch(e=>console.warn(e)),800)}
-async function cloudPull(force){if(!FB.db)return;try{const d=await FB.db.collection('mesas').doc(S.settings.mesaId).get();if(d.exists){const r=d.data();if(force||(r.ts||0)>(S.ts||0)){const j=JSON.parse(r.json);const old=(j.v||0)<BASE.v;if(old&&S.ts&&!force){cloudPush();return}const keepFb=S.settings.firebase;S=adopt(j)||S;S.settings.firebase=keepFb;localSet(KEY,JSON.stringify(S));if(old)save();render()}}else cloudPush()}catch(e){console.warn(e)}}
+  firebase.initializeApp(cfg);FB.db=firebase.firestore()}catch(e){console.warn('firebase',e);fbErr(e)}}
+function saveFb(){S.settings.firebase=document.getElementById('fbCfg').value.trim();S.settings.mesaId=document.getElementById('fbId').value.trim()||'maxi-2027';localSet(KEY,JSON.stringify(S));fbInit().then(()=>cloudPull())}
+let pushT=null;function cloudPush(){if(!FB.db)return;clearTimeout(pushT);pushT=setTimeout(()=>FB.db.collection('mesas').doc(S.settings.mesaId).set({json:JSON.stringify(S),ts:S.ts||0}).then(()=>fbSet('ok','subida '+hhmm())).catch(e=>{console.warn(e);fbErr(e)}),800)}
+async function cloudPull(force){if(!FB.db)return;try{const d=await FB.db.collection('mesas').doc(S.settings.mesaId).get();if(d.exists){const r=d.data();if(force||(r.ts||0)>(S.ts||0)){const j=JSON.parse(r.json);const old=(j.v||0)<BASE.v;if(old&&S.ts&&!force){cloudPush();return}const keepFb=S.settings.firebase;S=adopt(j)||S;S.settings.firebase=keepFb;localSet(KEY,JSON.stringify(S));if(old)save();fbSet('ok','bajada '+hhmm());render()}else if((S.ts||0)>(r.ts||0))cloudPush();else fbSet('ok','al día '+hhmm())}else cloudPush()}catch(e){console.warn(e);fbErr(e)}}
 
 /* ---------- Arranque ---------- */
 async function refreshTech(){setStatus('calculando técnicos…');await loadTech();render();stamp()}
-function stamp(){const h=new Date().toLocaleTimeString('es-AR',{hour:'2-digit',minute:'2-digit'});setStatus(`${M.status.ced?'●':'○'} ${h}<br>${fxName()} ${num(ccl(),1)}`)}
-async function boot(){render();fbInit().then(()=>cloudPull());await loadLive();if(S.plan.baseTotal==null&&M.status.ced&&(M.mep||M.ccl)){S.plan.baseTotal=Math.round(totals().total);save()}render();setStatus('historiales…');await loadTech();render();stamp()}
+function stamp(){const h=hhmm();setStatus(`${M.status.ced?'●':'○'} ${h} · ${FB.state==='ok'?'☁✓':FB.state==='err'?'☁✗':'☁…'}<br>${fxName()} ${num(ccl(),1)}`)}
+async function boot(){render();const sync=fbInit().then(()=>cloudPull()).catch(()=>{});await loadLive();
+  /* el total de arranque se fija después de bajar la nube, y no cuenta como cambio: no pisa lo que haya ahí */
+  Promise.race([sync,new Promise(r=>setTimeout(r,8000))]).then(()=>{if(S.plan.baseTotal==null&&M.status.ced&&(M.mep||M.ccl)){S.plan.baseTotal=Math.round(totals().total);localSet(KEY,JSON.stringify(S));if(S.ts)cloudPush();render()}});
+  render();setStatus('historiales…');await loadTech();render();stamp()}
 boot();
+/* al volver a la app, trae lo que se haya cargado en otro dispositivo */
+if(document.addEventListener)document.addEventListener('visibilitychange',()=>{if(!document.hidden&&FB.db&&!document.querySelector('input:focus,select:focus,textarea:focus'))cloudPull()});
 setInterval(async()=>{await loadLive();if(!document.querySelector('input:focus,select:focus,textarea:focus'))render();stamp()},5*60*1000);
 </script>
 </body>
