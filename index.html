@@ -17,7 +17,7 @@ header h1{font-size:17px;margin:0}
 header .st{font-size:11px;color:var(--mut);text-align:right}
 main{padding:12px 16px;max-width:900px;margin:0 auto}
 nav{position:fixed;bottom:0;left:0;right:0;background:#0e141b;border-top:1px solid var(--line);display:flex;padding-bottom:env(safe-area-inset-bottom);z-index:5}
-nav button{flex:1;background:none;border:0;color:var(--mut);padding:9px 2px 7px;font-size:10.5px;display:flex;flex-direction:column;align-items:center;gap:2px}
+nav button{flex:1;min-width:0;background:none;border:0;color:var(--mut);padding:9px 1px 7px;font-size:10px;display:flex;flex-direction:column;align-items:center;gap:2px}
 nav button b{font-size:17px;font-weight:400}
 nav button.on{color:var(--tx)}
 .card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px;margin-bottom:12px}
@@ -38,6 +38,11 @@ th:first-child,td:first-child{text-align:left}
 .dot.verde{background:var(--g)} .dot.amarillo{background:var(--y)} .dot.rojo{background:var(--r)} .dot.nd{background:#475569}
 .tag{display:inline-block;font-size:10px;padding:1px 6px;border-radius:6px;background:var(--card2);color:var(--mut);margin-left:4px}
 .tag.hot{background:rgba(34,197,94,.15);color:var(--g)}
+.tag.warn{background:rgba(234,179,8,.15);color:var(--y)}
+.rc{border-top:1px solid #1a222d;padding:10px 0}
+.rc .rh{display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;font-size:14px}
+.rc .s{margin-top:2px}
+.rc .ra{display:flex;gap:6px;margin-top:8px;flex-wrap:wrap}
 .al{padding:9px 10px;border-radius:10px;margin-bottom:7px;font-size:13px;border-left:3px solid}
 .al.r{background:rgba(239,68,68,.08);border-color:var(--r);color:var(--tx)}
 .al.y{background:rgba(234,179,8,.08);border-color:var(--y);color:var(--tx)}
@@ -319,11 +324,11 @@ function termo(t){
 }
 
 /* ---------- Render ---------- */
-const TABS=[['inicio','◉','Inicio'],['cartera','▦','Cartera'],['watch','◎','Watchlists'],['movs','⇄','Movimientos'],['trading','⚡','Trading'],['ajustes','⚙','Ajustes']];
+const TABS=[['inicio','◉','Inicio'],['cartera','▦','Cartera'],['watch','◎','Watchlists'],['radar','⌖','Radar'],['movs','⇄','Movimientos'],['trading','⚡','Trading'],['ajustes','⚙','Ajustes']];
 function nav(){document.getElementById('nav').innerHTML=TABS.map(([k,i,l])=>`<button class="${TAB===k?'on':''}" onclick="go('${k}')"><b>${i}</b>${l}</button>`).join('')}
-function go(k){TAB=k;localSet('mesa27_tab',k);render();scrollTo(0,0)}
+function go(k){TAB=k;localSet('mesa27_tab',k);render();scrollTo(0,0);radarAuto()}
 function setStatus(x){document.getElementById('st').innerHTML=x}
-function render(){nav();const f={inicio:rInicio,cartera:rCartera,watch:rWatch,movs:rMovs,trading:rTrading,ajustes:rAjustes}[TAB]||rInicio;document.getElementById('app').innerHTML=f()}
+function render(){nav();const f={inicio:rInicio,cartera:rCartera,watch:rWatch,radar:rRadar,movs:rMovs,trading:rTrading,ajustes:rAjustes}[TAB]||rInicio;document.getElementById('app').innerHTML=f()}
 
 function semDot(t){const s=t?t.sem:'nd';return`<span class="dot ${s}" title="${SEM_TXT[s]}"></span>`}
 
@@ -383,6 +388,7 @@ function alerts(t){
   if(liq.length)a.push({c:'y',t:`<b>Poca liquidez hoy en BYMA:</b> ${[...new Set(liq)].join(', ')} (menos de $100 M operados). Usá orden límite.`});
   const soon=S.agenda.filter(x=>x.date>=today()&&(new Date(x.date)-new Date())/864e5<=10);
   soon.forEach(x=>a.push({c:'b',t:`<b>${esc(x.sym)}</b> ${esc(x.text)} el ${x.date.slice(8,10)}/${x.date.slice(5,7)}.`}));
+  if(RAD.d===today()&&((RAD.largo||[]).length||(RAD.trade||[]).length))a.push({c:'b',t:`<b>Radar de hoy:</b> ${(RAD.largo||[]).length} candidatos de largo plazo y ${(RAD.trade||[]).length} de trading. <a href="#" onclick="go('radar');return false">Ver Radar</a>`});
   const tr=tradeStats();if(tr.paused)a.push({c:'r',t:`<b>Bolsillo de trading en PAUSA:</b> el capital cayó a ${usd(tr.cap)} (piso ${usd(S.trading.floor)}).`});
   return a
 }
@@ -478,6 +484,86 @@ function delMov(id){const m=S.movs.find(x=>x.id===id);if(!confirm('¿Borrar este
 function rotations(){const g={};S.movs.filter(m=>m.rotId).forEach(m=>{(g[m.rotId]=g[m.rotId]||{})[m.type]=m});
   return Object.values(g).filter(x=>x.venta&&x.compra).map(({venta:a,compra:b})=>{const bp=x=>x.kind==='cripto'?x.pxUsd:movArs(x);const pa={kind:a.kind,sym:a.sym,basePx:bp(a)},pb={kind:b.kind,sym:b.sym,basePx:bp(b)};return{date:a.date,from:a.sym,to:b.sym,now:b.qty*priceUsd(pb),alt:a.qty*priceUsd(pa)}})}
 
+/* ---------- Radar: busca candidatos entre los CEDEARs más operados ---------- */
+const RKEY='mesa27_radar', RAD_MAX=150;
+let RAD=(()=>{try{return JSON.parse(localGet(RKEY))||{}}catch(e){return{}}})();
+let RBUSY=false, RVIEW='largo';
+function radarUniverse(){
+  const usaOk=Object.keys(M.usa).length>50,seen=new Set(),u=[];
+  Object.values(M.ced).filter(x=>x&&x.c>0&&/^[A-Z0-9.]{1,8}$/.test(x.symbol||'')).map(x=>({sym:x.symbol,t:usTicker(x.symbol),liq:x.c*(x.v||0)})).sort((a,b)=>b.liq-a.liq).forEach(x=>{
+    if(!x.t||!/^[A-Z0-9.]{1,8}$/.test(x.t)||seen.has(x.t))return;if(usaOk&&!M.usa[x.t])return;seen.add(x.t);u.push(x)});
+  return u.slice(0,RAD_MAX)
+}
+function radarLargo(rows){
+  return rows.filter(r=>r.dist>0&&r.slope>0&&r.rs63>0&&(r.rs126??0)>0).map(r=>{
+    const sc=(r.rs126||0)*50+r.rs63*50+(r.gatillo?15:0)-(r.dist>0.25?(r.dist-0.25)*100:0);
+    const why=`Está ${pct(r.dist,0)} arriba de su media de 200 y le gana al S&P por ${num((r.rs126??r.rs63)*100,0)} puntos en ${r.rs126!=null?6:3} meses.`;
+    let act,ac;
+    if(r.gatillo){act='Acaba de recuperar su media de 200: es el gatillo. Primer tercio.';ac='g'}
+    else if(r.dist<=0.10){act='Está cerca de su media: buen punto para entrar de a tercios.';ac='g'}
+    else if(r.dist<=0.25){act='En tendencia firme: se puede entrar de a tercios, sin apuro.';ac='b'}
+    else{act='Ya subió mucho. Mejor esperar un retroceso antes de entrar.';ac='y'}
+    return{...r,sc,why,act,ac}}).sort((a,b)=>(a.dist>0.25)-(b.dist>0.25)||b.sc-a.sc).slice(0,10)
+}
+function radarTrade(rows){
+  const out=[];
+  rows.forEach(r=>{
+    if(!(r.dist>0&&r.slope>0&&r.sma50>0&&r.rsi!=null))return;
+    const d50=r.last/r.sma50-1;
+    if(r.pos>=0.9&&r.r21>0.03&&r.rsi<80&&d50>0){
+      const stop=Math.min(0.08,Math.max(0.04,1-Math.max(r.sma50*0.98,r.last*0.92)/r.last));
+      out.push({...r,setup:'Cerca del máximo',sc:r.r21*100+(r.rs21||0)*50,stop,why:`Está a ${num((1-r.last/r.hi)*100,0)}% de su máximo del año y subió ${pct(r.r21,0)} en el último mes.`})}
+    else if(Math.abs(d50)<=0.03&&r.r63>0.03&&r.rsi>=38&&r.rsi<=62){
+      const stop=Math.min(0.08,Math.max(0.04,1-Math.min(r.last,r.sma50)*0.96/r.last));
+      out.push({...r,setup:'Retroceso en suba',sc:r.r63*50+10,stop,why:`Viene subiendo (${pct(r.r63,0)} en 3 meses) y retrocedió hasta su media de 50 días: entrada con stop cerca.`})}
+  });
+  return out.sort((a,b)=>b.sc-a.sc).slice(0,10)
+}
+async function radarScan(){
+  if(RBUSY)return;if(!M.status.ced){alert('Todavía no cargaron los precios de los CEDEARs. Probá de nuevo en un minuto.');return}
+  RBUSY=true;const u=radarUniverse();let i=0,done=0;M.hist=M.hist||{};
+  const paint=()=>{setStatus('radar '+done+'/'+u.length);const e=document.getElementById('rProg');if(e)e.textContent=`Revisando ${done} de ${u.length} papeles…`};
+  if(TAB==='radar')render();paint();
+  try{
+    if(!M.hist.SPY){const c=await hist('SPY');if(c)M.hist.SPY=c}
+    async function worker(){while(i<u.length){const x=u[i++];if(!M.hist[x.t]){const c=await hist(x.t);if(c)M.hist[x.t]=c}done++;if(done%5===0)paint()}}
+    await Promise.all(Array.from({length:6},worker));
+    const spy=M.hist.SPY?withLive('SPY',M.hist.SPY):null,rows=[];
+    u.forEach(x=>{const c=M.hist[x.t];if(!c||c.length<210)return;const k=tech(withLive(x.t,c),spy);if(!M.tech[x.t])M.tech[x.t]=k;
+      rows.push({sym:x.sym,t:x.t,liq:x.liq,last:k.last,dist:k.dist,slope:k.slope,pos:k.pos,hi:k.hi,r21:k.r21,r63:k.r63,rs21:k.rs21,rs63:k.rs63,rs126:k.rs126,rsi:k.rsi,sma50:k.sma50,gatillo:k.gatillo})});
+    RAD={d:today(),h:hhmm(),total:u.length,n:rows.length,largo:radarLargo(rows),trade:radarTrade(rows)};
+    localSet(RKEY,JSON.stringify(RAD));
+  }catch(e){console.warn('radar',e)}
+  RBUSY=false;render();stamp()
+}
+function radarAuto(){if(TAB==='radar'&&!RBUSY&&RAD.d!==today()&&M.status.ced)radarScan()}
+function radarList(t){for(const n in S.watch)if(S.watch[n].includes(t))return n;return null}
+function radarFollow(t){S.watch.Radar=S.watch.Radar||[];if(!S.watch.Radar.includes(t))S.watch.Radar.push(t);save();render()}
+function radarToCalc(sym,stop){const l=M.ced[sym];go('trading');const g=id=>document.getElementById(id);g('cS').value=sym;g('cU').value='ARS';if(l&&l.c>0){g('cE').value=l.c;g('cSt').value=Math.round(l.c*(1-stop)*100)/100;g('cT').value=Math.round(l.c*(1+2*stop)*100)/100;calc()}g('cS').scrollIntoView({block:'center'})}
+function radarRow(r,own,trade){
+  const l=M.ced[r.sym],lst=radarList(r.t),sem=r.dist>0&&r.slope>0?'verde':'amarillo';
+  return`<div class="rc"><div class="rh"><div><span class="dot ${sem}"></span><b>${esc(r.sym)}</b>${own.has(r.t)?'<span class="tag">tenés</span>':''}${lst?`<span class="tag">${esc(lst)}</span>`:''}${r.gatillo&&!trade?'<span class="tag hot">GATILLO</span>':''}${trade?`<span class="tag hot">${r.setup}</span>`:''}${trade&&r.rsi>=75?'<span class="tag warn">recalentado</span>':''}${r.liq<1e8?'<span class="tag warn">poca liquidez</span>':''}</div><div class="mut xs">${l&&l.c>0?ars(l.c):''}</div></div>
+  <div class="s">${r.why}</div>
+  ${trade?`<div class="s b">Stop sugerido ${pct(-r.stop,1)} · objetivo ${pct(2*r.stop,1)} (el doble de lo que arriesgás).</div>`:`<div class="s ${r.ac}">${r.act}</div>`}
+  <div class="ra">${trade?`<button class="btn sec sm" onclick="radarToCalc('${r.sym}',${r.stop.toFixed(4)})">¿Cuánto compro?</button>`:''}${lst?'':`<button class="btn sec sm" onclick="radarFollow('${r.t}')">+ Seguir en watchlist</button>`}</div></div>`
+}
+function rRadar(){
+  const own=new Set(holdings().map(h=>usTicker(h.sym))),tm=termo(totals()),hoy=RAD.d===today();
+  const list=(RVIEW==='trade'?RAD.trade:RAD.largo)||[];
+  const head=`<div class="card"><h2>Radar <small>${RAD.d?`último: ${hoy?'hoy':RAD.d.slice(8,10)+'/'+RAD.d.slice(5,7)} ${RAD.h||''} · ${RAD.n} papeles revisados`:'todavía no corrió'}</small></h2>
+    <div class="s">Revisa los ${RAD_MAX} CEDEARs más operados y te deja solo los que hoy cumplen las condiciones. No adivina: te achica la lista para que mires pocos papeles.</div>
+    ${RBUSY?`<div class="al b" style="margin-top:10px" id="rProg">Revisando papeles…</div>`:`<button class="btn" style="margin-top:10px" onclick="radarScan()">${RAD.d?'Buscar de nuevo':'Buscar candidatos'}</button>`}
+    ${RAD.d&&!hoy&&!RBUSY?'<p class="help">Esta lista es de otro día. Tocá "Buscar de nuevo" para actualizarla.</p>':''}
+    <div class="al ${tm.sc==null?'b':tm.sc>=70?'g':tm.sc>=40?'y':'r'}" style="margin-top:10px"><b>Termómetro ${tm.sc??'—'}/100.</b> ${tm.txt}.</div></div>`;
+  const seg=`<div class="seg"><button class="${RVIEW==='largo'?'on':''}" onclick="RVIEW='largo';render()">Largo plazo · pueden crecer</button><button class="${RVIEW==='trade'?'on':''}" onclick="RVIEW='trade';render()">Trading · están calientes</button></div>`;
+  const intro=RVIEW==='trade'
+    ?'<p class="help">Solo para el bolsillo de trading, siempre con stop. "Caliente" también quiere decir que ya subió: por eso se entra con poco y con salida definida.</p>'
+    :'<p class="help">Papeles en tendencia que le vienen ganando al S&P. Para la cartera 2030–2035, entrando de a tercios. Antes de comprar, mirá que el negocio siga creciendo (pedile a Claude el chequeo).</p>';
+  const body=!RAD.d?'<div class="mut s">Tocá "Buscar candidatos". La primera vez tarda uno o dos minutos.</div>':list.length?list.map(r=>radarRow(r,own,RVIEW==='trade')).join(''):`<div class="mut s">Hoy ningún papel cumple las condiciones${RVIEW==='trade'?' de trading':''}. Con el mercado flojo es normal: no hay que forzar una compra.</div>`;
+  return head+seg+`<div class="card"><h2>${RVIEW==='trade'?'Candidatos de trading':'Candidatos de largo plazo'} <small>${RAD.d?list.length+' de '+RAD.n:''}</small></h2>${intro}${body}</div>
+  <div class="card"><h2>¿Cómo elige?</h2><div class="s"><b>Largo plazo</b>: precio arriba de su media de 200 ruedas, la media subiendo, y le gana al S&P en 3 y 6 meses. Ordena por fuerza y deja al final lo que ya subió demasiado.<br><b>Trading</b>: dos situaciones. <i>Cerca del máximo</i>: a menos de 10% del tope de su rango del año y subiendo en el último mes. <i>Retroceso en suba</i>: papel en tendencia que volvió a su media de 50 días.<br><b>Lo que no mira</b>: ventas, ganancias ni noticias de la empresa, ni el volumen de días anteriores. Es un primer filtro, no una recomendación.</div></div>`
+}
+
 /* ---------- Trading ---------- */
 function tradeStats(){const tr=S.trading;const closed=tr.trades.filter(t=>t.exit!=null);
   let cap=tr.capital,peak=tr.capital,dd=0;const R=[];
@@ -522,7 +608,7 @@ function rAjustes(){return`<div class="card"><h2>Caja por broker</h2>${Object.ke
   <div class="card"><h2>Investor Trust (US$, manual)</h2>${S.it.map((x,i)=>`<div class="f"><input value="${esc(x.n)}" onchange="S.it[${i}].n=this.value;save()"><input type="number" value="${x.usd}" onchange="S.it[${i}].usd=+this.value;save()"></div>`).join('')}</div>
   <div class="card"><h2>Mercado</h2><div class="f"><div><label>Dólar para valuar</label><select onchange="S.settings.fxMode=this.value;save();render()"><option value="mep"${S.settings.fxMode!=='ccl'?' selected':''}>MEP (recomendado)</option><option value="ccl"${S.settings.fxMode==='ccl'?' selected':''}>CCL</option></select></div><div><label>Dólar manual (vacío = automático)</label><input value="${esc(S.settings.cclManual)}" onchange="S.settings.cclManual=this.value;save();render()"></div></div>
   <label>Proxies para técnicos (ticker=EEUU; vacío = sin datos)</label><input value="${Object.entries(S.settings.proxies).map(([k,v])=>k+'='+v).join(', ')}" onchange="S.settings.proxies=Object.fromEntries(this.value.split(',').map(s=>s.trim()).filter(Boolean).map(s=>s.split('=').map(x=>x.trim())));save();refreshTech()">
-  <p class="help">Versión 2.3 · base 7/12/2026 · Estado: MEP ${M.status.mep?'✓':'✗'} · CCL ${M.status.ccl?'✓':'✗'} · CEDEARs ${M.status.ced?'✓':'✗'} · cripto ${M.status.cg?'✓':'✗'} · técnicos ${M.status.hist||0} tickers</p>
+  <p class="help">Versión 2.4 · base 7/12/2026 · Estado: MEP ${M.status.mep?'✓':'✗'} · CCL ${M.status.ccl?'✓':'✗'} · CEDEARs ${M.status.ced?'✓':'✗'} · cripto ${M.status.cg?'✓':'✗'} · técnicos ${M.status.hist||0} tickers</p>
   <button class="btn sec sm" onclick="clearHist()">Forzar recarga de historiales</button></div>
   <div class="card"><h2>Sincronización entre dispositivos</h2><p class="help">Ya viene conectada a tu proyecto Firebase <b>mesa-maxi</b>: no hay que pegar nada. Todo lo que cargás se guarda en la nube (<code>mesas/${esc(S.settings.mesaId)}</code>) y aparece en cualquier dispositivo donde abras la Mesa. El cuadro de abajo es solo para usar otro proyecto.</p>
   <textarea id="fbCfg" rows="5" placeholder="Vacío = proyecto mesa-maxi (incluido)">${esc(S.settings.firebase)}</textarea>
@@ -563,7 +649,7 @@ function stamp(){const h=hhmm();setStatus(`${M.status.ced?'●':'○'} ${h} · $
 async function boot(){render();const sync=fbInit().then(()=>cloudPull()).catch(()=>{});await loadLive();
   /* el total de arranque se fija después de bajar la nube, y no cuenta como cambio: no pisa lo que haya ahí */
   Promise.race([sync,new Promise(r=>setTimeout(r,8000))]).then(()=>{if(S.plan.baseTotal==null&&M.status.ced&&(M.mep||M.ccl)){S.plan.baseTotal=Math.round(totals().total);localSet(KEY,JSON.stringify(S));if(S.ts)cloudPush();render()}});
-  render();setStatus('historiales…');await loadTech();render();stamp()}
+  render();setStatus('historiales…');await loadTech();render();stamp();radarAuto()}
 boot();
 /* al volver a la app, trae lo que se haya cargado en otro dispositivo */
 if(document.addEventListener)document.addEventListener('visibilitychange',()=>{if(!document.hidden&&FB.db&&!document.querySelector('input:focus,select:focus,textarea:focus'))cloudPull()});
