@@ -124,6 +124,7 @@ const BASE={
   },
   agenda:[],
   trading:{capital:10000,riskPct:1,maxPos:5,floor:8000,fee:0.6,trades:[]},
+  sim:{bots:[]},seeds:{},
   settings:{mesaId:'maxi-2027',firebase:'',cclManual:'',fxMode:'mep',proxies:{YPFD:'YPF',BTC:'IBIT',WBETH:'ETHA',BNSOL:''}}
 };
 
@@ -214,17 +215,19 @@ function priceUsd(h){
 }
 function priceArs(h){const l=(h.kind==='accion'?M.stk:M.ced)[h.sym];return l&&l.c>0?l.c:(h.lastPx||h.basePx)}
 function dayChg(h){if(h.kind==='cripto'){const x=M.cg[CG[h.sym]];return x?x.usd_24h_change/100:null}const l=(h.kind==='accion'?M.stk:M.ced)[h.sym];return l?l.pct_change/100:null}
-let REALIZED=0;
+let REALIZED=0,RLOG=[];
 function holdings(){
-  const m={};S.positions.forEach(p=>{m[p.id]={...p,cost:p.ppcUsd!=null?p.ppcUsd*p.qty:null,realized:0}});
+  const m={},log=[];S.positions.forEach(p=>{m[p.id]={...p,cost:p.ppcUsd!=null?p.ppcUsd*p.qty:null,realized:0}});
   [...S.movs].sort((a,b)=>a.date.localeCompare(b.date)).forEach(mv=>{
     const id=mv.broker+'_'+mv.sym;
     if(!m[id])m[id]={id,broker:mv.broker,sym:mv.sym,qty:0,basePx:mv.kind==='cripto'?mv.pxUsd:movArs(mv),theme:mv.theme||'IA',kind:mv.kind||'cedear',cost:0,realized:0};
     const h=m[id];const pu=movPu(mv);
     if(mv.type==='compra'){if(h.cost!=null)h.cost+=mv.qty*pu;h.qty+=mv.qty;h.lastPx=h.kind==='cripto'?h.lastPx:movArs(mv)}
-    else{const q=Math.min(mv.qty,h.qty);if(h.cost!=null&&h.qty>0){const avg=h.cost/h.qty;h.realized+=q*(pu-avg);h.cost-=avg*q}h.qty-=q}
+    else{const q=Math.min(mv.qty,h.qty);let avg=null,g=null;if(h.cost!=null&&h.qty>0){avg=h.cost/h.qty;g=q*(pu-avg);h.realized+=g;h.cost-=avg*q}h.qty-=q;
+      /* cada venta deja su renglón en el historial de ganancias y pérdidas realizadas */
+      log.push({id:mv.id,date:mv.date,broker:mv.broker,sym:mv.sym,kind:h.kind,qty:q,pu,avg,gain:g,rot:!!mv.rotId})}
   });
-  REALIZED=Object.values(m).reduce((a,h)=>a+(h.realized||0),0);
+  RLOG=log;REALIZED=Object.values(m).reduce((a,h)=>a+(h.realized||0),0);
   return Object.values(m).filter(h=>h.qty>1e-9).map(h=>{const pu=priceUsd(h);return{...h,pu,val:h.qty*pu,ppc:h.cost!=null&&h.qty?h.cost/h.qty:null}})
 }
 function consolidated(){
@@ -241,7 +244,7 @@ function cashBy(){
   const c={};for(const b in S.cash)c[b]=S.cash[b].usd+S.cash[b].ars/ccl();
   c.Efectivo=+S.extraCash||0;c['Investor Trust']=S.it.reduce((a,x)=>a+(+x.usd||0),0);
   S.movs.forEach(m=>{c[m.broker]=(c[m.broker]||0)+(m.type==='compra'?-1:1)*movUsd(m)});
-  (S.flows||[]).forEach(f=>{if(f.dest!=='retiro')c[f.dest]=(c[f.dest]||0)+f.usd;if(f.src!=='nuevo')c[f.src]=(c[f.src]||0)-f.usd});
+  (S.flows||[]).forEach(f=>{if(f.dest!=='retiro')c[f.dest]=(c[f.dest]||0)+f.usd;if(f.src!=='nuevo'&&f.src!=='dividendo')c[f.src]=(c[f.src]||0)-f.usd});
   return c
 }
 /* Plata nueva que entró a la cartera desde la base, menos lo retirado */
@@ -447,18 +450,18 @@ function newW(){const v=document.getElementById('wNew').value.trim();if(!v)retur
 let MVIEW='lista';
 function rMovs(){
   const rot=rotations();
-  return`<div class="seg">${[['lista','Historial'],['nuevo','Compra / venta'],['rotar','Rotación'],['aporte','Aporte / traspaso'],['pegar','Pegar']].map(([k,l])=>`<button class="${MVIEW===k?'on':''}" onclick="MVIEW='${k}';render()">${l}</button>`).join('')}</div>
-  ${MVIEW==='nuevo'?formMov():MVIEW==='rotar'?formRot():MVIEW==='aporte'?formFlow():MVIEW==='pegar'?formPaste():''}
+  return`<div class="seg">${[['lista','Historial'],['nuevo','Compra / venta'],['rotar','Rotación'],['aporte','Aporte / traspaso'],['pegar','Pegar'],['gan','Ganancias']].map(([k,l])=>`<button class="${MVIEW===k?'on':''}" onclick="MVIEW='${k}';render()">${l}</button>`).join('')}</div>
+  ${MVIEW==='nuevo'?formMov():MVIEW==='rotar'?formRot():MVIEW==='aporte'?formFlow():MVIEW==='pegar'?formPaste():MVIEW==='gan'?rGan():''}
   ${rot.length?`<div class="card"><h2>¿Las rotaciones sumaron? <small>vs. haberse quedado quieto</small></h2><div class="tw"><table><tr><th>Fecha</th><th>Salió → Entró</th><th>Hoy vale</th><th>Si no rotabas</th><th>Diferencia</th></tr>${rot.map(r=>`<tr><td>${r.date.slice(5)}</td><td>${r.from} → ${r.to}</td><td>${usd(r.now)}</td><td>${usd(r.alt)}</td><td class="${cls(r.now-r.alt)}">${usd(r.now-r.alt)}</td></tr>`).join('')}</table></div></div>`:''}
   ${flowsCard()}
   <div class="card"><h2>Compras y ventas desde la base <small>${S.movs.length}</small></h2>
   ${S.movs.length?`<div class="tw"><table><tr><th>Fecha</th><th>Broker</th><th>Op.</th><th>Ticker</th><th>Cant.</th><th>Precio</th><th>MEP</th><th>US$</th><th></th></tr>${S.movs.slice().sort((a,b)=>b.date.localeCompare(a.date)).map(m=>`<tr><td>${m.date.slice(5)}</td><td>${m.broker}</td><td class="${m.type==='compra'?'g':'r'}">${m.type}${m.rotId?' <span class="tag">rot</span>':''}</td><td>${m.sym}</td><td>${num(m.qty,m.kind==='cripto'?4:0)}</td><td>${m.pxUsd!=null?usd(m.pxUsd,2):ars(m.priceArs)}</td><td class="mut">${m.priceArs!=null?num(m.ccl,0):'—'}</td><td>${usd(movUsd(m))}</td><td><button class="btn sec sm" onclick="delMov('${m.id}')">×</button></td></tr>`).join('')}</table></div>`:'<div class="mut s">Todavía no hay movimientos. La base son las tenencias verificadas del 7/12/2026.</div>'}
   </div>`
 }
-function formFlow(){const o=BUCKETS.map(d=>`<option>${d}</option>`).join('');return`<div class="card"><h2>Aporte o traspaso de plata</h2><p class="help"><b>Aporte</b>: plata nueva que entra a la cartera (los US$ ${num(S.plan.mensual)} del mes). <b>Traspaso</b>: mover plata que ya contaste, por ejemplo del Efectivo o de Investor Trust a un broker para comprar. <b>Retiro</b>: plata que sacás de la cartera.</p><div class="f"><div><label>Fecha</label><input id="fD" type="date" value="${today()}" onchange="fillMep('fD','fC','fH')"></div><div><label>Monto</label><input id="fU" type="number" step="any" value="${S.plan.mensual}"></div><div><label>Moneda</label><select id="fM"><option value="USD">Dólares</option><option value="ARS">Pesos</option></select></div><div><label>Dólar del día (MEP)</label><input id="fC" type="number" step="any" value="${mepToday()}"></div><div><label>Sale de</label><select id="fS"><option value="nuevo">Plata nueva (aporte)</option>${o}</select></div><div><label>Va a</label><select id="fT">${o}<option value="retiro">Retiro (sale de la cartera)</option></select></div><div><label>Nota</label><input id="fN" placeholder="opcional"></div></div><p class="help" id="fH">Si cargás en pesos, se pasa a dólares con el MEP de la fecha.</p><button class="btn" onclick="addFlow()">Guardar</button></div>`}
-function addFlow(){const v=id=>document.getElementById(id).value;const amt=+v('fU'),cur=v('fM')==='ARS'?'ARS':'USD',c=+v('fC'),src=v('fS'),dest=v('fT');if(!(amt>0)){alert('Cargá el monto');return}if(cur==='ARS'&&!(c>0)){alert('Falta el dólar MEP de esa fecha. Cargalo en "Dólar del día".');return}const u=cur==='ARS'?amt/c:amt;if(src===dest){alert('Origen y destino no pueden ser el mismo');return}if(src==='nuevo'&&dest==='retiro'){alert('Elegí de dónde sale la plata que retirás');return}S.flows.push({id:'f'+Date.now(),date:v('fD')||today(),usd:u,ars:cur==='ARS'?amt:null,mep:cur==='ARS'?c:null,src,dest,note:v('fN').trim()});save();MVIEW='lista';render()}
+function formFlow(){const o=BUCKETS.map(d=>`<option>${d}</option>`).join('');return`<div class="card"><h2>Aporte o traspaso de plata</h2><p class="help"><b>Aporte</b>: plata nueva que entra a la cartera (los US$ ${num(S.plan.mensual)} del mes). <b>Traspaso</b>: mover plata que ya contaste, por ejemplo del Efectivo o de Investor Trust a un broker para comprar. <b>Retiro</b>: plata que sacás de la cartera.</p><div class="f"><div><label>Fecha</label><input id="fD" type="date" value="${today()}" onchange="fillMep('fD','fC','fH')"></div><div><label>Monto</label><input id="fU" type="number" step="any" value="${S.plan.mensual}"></div><div><label>Moneda</label><select id="fM"><option value="USD">Dólares</option><option value="ARS">Pesos</option></select></div><div><label>Dólar del día (MEP)</label><input id="fC" type="number" step="any" value="${mepToday()}"></div><div><label>Sale de</label><select id="fS"><option value="nuevo">Plata nueva (aporte)</option><option value="dividendo">Dividendo o renta cobrada</option>${o}</select></div><div><label>Va a</label><select id="fT">${o}<option value="retiro">Retiro (sale de la cartera)</option></select></div><div><label>Nota</label><input id="fN" placeholder="opcional"></div></div><p class="help" id="fH">Si cargás en pesos, se pasa a dólares con el MEP de la fecha.</p><button class="btn" onclick="addFlow()">Guardar</button></div>`}
+function addFlow(){const v=id=>document.getElementById(id).value;const amt=+v('fU'),cur=v('fM')==='ARS'?'ARS':'USD',c=+v('fC'),src=v('fS'),dest=v('fT');if(!(amt>0)){alert('Cargá el monto');return}if(cur==='ARS'&&!(c>0)){alert('Falta el dólar MEP de esa fecha. Cargalo en "Dólar del día".');return}const u=cur==='ARS'?amt/c:amt;if(src===dest){alert('Origen y destino no pueden ser el mismo');return}if((src==='nuevo'||src==='dividendo')&&dest==='retiro'){alert('Elegí de dónde sale la plata que retirás');return}S.flows.push({id:'f'+Date.now(),date:v('fD')||today(),usd:u,ars:cur==='ARS'?amt:null,mep:cur==='ARS'?c:null,src,dest,note:v('fN').trim()});save();MVIEW='lista';render()}
 function delFlow(id){if(!confirm('¿Borrar este registro?'))return;S.flows=S.flows.filter(f=>f.id!==id);save();render()}
-function flowsCard(){const fl=(S.flows||[]).slice().sort((a,b)=>b.date.localeCompare(a.date));if(!fl.length)return'';return`<div class="card"><h2>Aportes y traspasos <small>aportado neto ${usd(aportado())}</small></h2><div class="tw"><table><tr><th>Fecha</th><th>Tipo</th><th>De → a</th><th>US$</th><th></th></tr>${fl.map(f=>`<tr><td>${f.date.slice(8,10)}/${f.date.slice(5,7)}/${f.date.slice(2,4)}</td><td class="${f.src==='nuevo'?'g':f.dest==='retiro'?'r':'mut'}">${f.src==='nuevo'?'aporte':f.dest==='retiro'?'retiro':'traspaso'}</td><td>${f.src==='nuevo'?'plata nueva':esc(f.src)} → ${f.dest==='retiro'?'afuera':esc(f.dest)}${f.note?`<div class="xs mut">${esc(f.note)}</div>`:''}</td><td>${usd(f.usd)}${f.ars?`<div class="xs mut">${ars(f.ars)} a ${num(f.mep,0)}</div>`:''}</td><td><button class="btn sec sm" onclick="delFlow('${f.id}')">×</button></td></tr>`).join('')}</table></div></div>`}
+function flowsCard(){const fl=(S.flows||[]).slice().sort((a,b)=>b.date.localeCompare(a.date));if(!fl.length)return'';return`<div class="card"><h2>Aportes y traspasos <small>aportado neto ${usd(aportado())}</small></h2><div class="tw"><table><tr><th>Fecha</th><th>Tipo</th><th>De → a</th><th>US$</th><th></th></tr>${fl.map(f=>`<tr><td>${f.date.slice(8,10)}/${f.date.slice(5,7)}/${f.date.slice(2,4)}</td><td class="${f.src==='nuevo'||f.src==='dividendo'?'g':f.dest==='retiro'?'r':'mut'}">${f.src==='nuevo'?'aporte':f.src==='dividendo'?'dividendo':f.dest==='retiro'?'retiro':'traspaso'}</td><td>${f.src==='nuevo'?'plata nueva':f.src==='dividendo'?'cobrado':esc(f.src)} → ${f.dest==='retiro'?'afuera':esc(f.dest)}${f.note?`<div class="xs mut">${esc(f.note)}</div>`:''}</td><td>${usd(f.usd)}${f.ars?`<div class="xs mut">${ars(f.ars)} a ${num(f.mep,0)}</div>`:''}</td><td><button class="btn sec sm" onclick="delFlow('${f.id}')">×</button></td></tr>`).join('')}</table></div></div>`}
 const HELP_MON='Cargá el precio en la moneda en que operaste. En pesos, la Mesa lo pasa a dólares con el MEP de la fecha. En dólares (especie D) queda tal cual. Ticker sin la D final. Binance siempre va en dólares.';
 function mepToday(){return M.mep?M.mep.toFixed(1):''}
 /* MEP de una fecha: hoy = dolarapi en vivo; fechas pasadas = argentinadatos (queda guardado) */
@@ -585,7 +588,7 @@ async function radarScan(){
 function radarAuto(){if(TAB==='radar'&&!RBUSY&&RAD.d!==today()&&M.status.ced)radarScan()}
 function radarList(t){for(const n in S.watch)if(S.watch[n].includes(t))return n;return null}
 function radarFollow(t){S.watch.Radar=S.watch.Radar||[];if(!S.watch.Radar.includes(t))S.watch.Radar.push(t);save();render()}
-function radarToCalc(sym,stop){const l=M.ced[sym];go('trading');const g=id=>document.getElementById(id);g('cS').value=sym;g('cU').value='ARS';if(l&&l.c>0){g('cE').value=l.c;g('cSt').value=Math.round(l.c*(1-stop)*100)/100;g('cT').value=Math.round(l.c*(1+2*stop)*100)/100;calc()}g('cS').scrollIntoView({block:'center'})}
+function radarToCalc(sym,stop){const l=M.ced[sym];TVIEW='bolsillo';go('trading');const g=id=>document.getElementById(id);g('cS').value=sym;g('cU').value='ARS';if(l&&l.c>0){g('cE').value=l.c;g('cSt').value=Math.round(l.c*(1-stop)*100)/100;g('cT').value=Math.round(l.c*(1+2*stop)*100)/100;calc()}g('cS').scrollIntoView({block:'center'})}
 function radarRow(r,own,trade){
   const l=M.ced[r.sym],lst=radarList(r.t),sem=r.dist>0&&r.slope>0?'verde':'amarillo';
   return`<div class="rc"><div class="rh"><div><span class="dot ${sem}"></span><b>${esc(r.sym)}</b>${own.has(r.t)?'<span class="tag">tenés</span>':''}${lst?`<span class="tag">${esc(lst)}</span>`:''}${r.gatillo&&!trade?'<span class="tag hot">GATILLO</span>':''}${trade?`<span class="tag hot">${r.setup}</span>`:''}${trade&&r.rsi>=75?'<span class="tag warn">recalentado</span>':''}${r.liq<1e8?'<span class="tag warn">poca liquidez</span>':''}</div><div class="mut xs">${l&&l.c>0?ars(l.c):''}</div></div>
@@ -619,7 +622,9 @@ function tradeStats(){const tr=S.trading;const closed=tr.trades.filter(t=>t.exit
 function tPnl(t,cur){const x=t.exit!=null?t.exit:cur;if(x==null)return{usd:null,r:null};const c=t.cur==='ARS'?(t.ccl||ccl()):1;const gross=(x-t.entry)*t.qty/c;const fees=(t.entry+x)*t.qty/c*(S.trading.fee/100);const usd=gross-fees;const risk=(t.entry-t.stop)*t.qty/c;return{usd,r:risk>0?usd/risk:null}}
 function curPx(t){if(t.cur==='USD'){const u=M.usa[t.sym]?.c;const id=CG[t.sym];return u||(id&&M.cg[id]?.usd)||null}const l=M.ced[t.sym]||M.stk[t.sym];return l?.c||null}
 function rTrading(){const tr=S.trading,st=tradeStats();const riskUsd=st.cap*tr.riskPct/100;
-  return`<div class="card"><h2>Bolsillo de trading <small>separado del largo plazo</small></h2>
+  const seg=`<div class="seg">${[['bolsillo','Bolsillo'],['sim','Simulador']].map(([k,l])=>`<button class="${TVIEW===k?'on':''}" onclick="TVIEW='${k}';localSet('mesa27_tview','${k}');render()">${l}</button>`).join('')}</div>`;
+  if(TVIEW==='sim')return seg+rSim();
+  return seg+`<div class="card"><h2>Bolsillo de trading <small>separado del largo plazo</small></h2>
   <div class="grid"><div class="kpi"><div class="l">Capital</div><div class="v ${cls(st.cap-tr.capital)}">${usd(st.cap)}</div></div><div class="kpi"><div class="l">Riesgo por trade</div><div class="v">${usd(riskUsd)}</div></div><div class="kpi"><div class="l">Abiertas</div><div class="v ${st.open.length>=tr.maxPos?'r':''}">${st.open.length}/${tr.maxPos}</div></div><div class="kpi"><div class="l">Caída máx.</div><div class="v ${st.dd>.1?'r':''}">${st.dd>0?pct(-st.dd):'0%'}</div></div></div>
   ${st.paused?`<div class="al r" style="margin-top:10px"><b>PAUSA</b>: el capital tocó el piso de ${usd(tr.floor)}. Un mes sin operar y revisar el diario.</div>`:''}
   </div>
@@ -647,6 +652,197 @@ function openTrade(){const r=calc();const sym=document.getElementById('cS').valu
   S.trading.trades.push({id:'t'+Date.now(),sym,date:today(),entry:r.e,stop:r.s,target:r.t||null,qty:r.q,cur:r.u,ccl:ccl(),exit:null});save();render()}
 function closeTrade(id){const t=S.trading.trades.find(x=>x.id===id);const c=curPx(t);const v=prompt('Precio de salida '+t.sym+' ('+t.cur+')',c||'');if(v==null||!(+v>0))return;const n=prompt('Nota (qué salió bien/mal)','')||'';t.exit=+v;t.exitDate=today();t.note=n;save();render()}
 
+/* ---------- Ganancias y pérdidas realizadas: un renglón por cada venta, para siempre ---------- */
+function rGan(){
+  holdings();const L=RLOG.slice().sort((a,b)=>b.date.localeCompare(a.date)),ok=L.filter(x=>x.gain!=null),sin=L.filter(x=>x.gain==null);
+  const tot=ok.reduce((a,x)=>a+x.gain,0),gan=ok.filter(x=>x.gain>0).reduce((a,x)=>a+x.gain,0),per=tot-gan;
+  const dv=(S.flows||[]).filter(f=>f.src==='dividendo').reduce((a,f)=>a+f.usd,0);
+  const by={};ok.forEach(x=>{const y=x.date.slice(0,4);by[y]=(by[y]||0)+x.gain});
+  const fd=d=>d.slice(8,10)+'/'+d.slice(5,7)+'/'+d.slice(2,4);
+  return`<div class="card"><h2>Ganancias y pérdidas realizadas <small>lo que ya cerraste, en US$</small></h2>
+  <div class="big ${cls(tot)}">${sgn(tot)}</div>
+  <div class="grid" style="margin-top:10px"><div class="kpi"><div class="l">Ventas con ganancia</div><div class="v g">${sgn(gan)}</div></div><div class="kpi"><div class="l">Ventas con pérdida</div><div class="v r">${sgn(per)}</div></div><div class="kpi"><div class="l">Dividendos cobrados</div><div class="v">${usd(dv,2)}</div></div>${Object.keys(by).sort().map(y=>`<div class="kpi"><div class="l">Ventas ${y}</div><div class="v ${cls(by[y])}">${sgn(by[y])}</div></div>`).join('')}</div>
+  ${sin.length?`<div class="al y" style="margin-top:10px">Hay ${sin.length} venta(s) sin resultado porque falta el PPC: ${[...new Set(sin.map(x=>esc(x.broker[0]+'·'+x.sym)))].join(', ')}. Cargalo en Cartera → Cargar PPC y el resultado aparece solo.</div>`:''}
+  ${L.length?`<div class="tw" style="margin-top:10px"><table><tr><th>Fecha</th><th>Ticker</th><th>Cant.</th><th>Vendiste a</th><th>Te costó</th><th>Resultado</th><th>%</th></tr>${L.map(x=>`<tr><td>${fd(x.date)}</td><td><b>${esc(x.sym)}</b><div class="xs mut">${esc(x.broker)}${x.rot?' · rotación':''}</div></td><td>${num(x.qty,x.kind==='cripto'?4:0)}</td><td>${usd(x.pu,2)}</td><td>${x.avg!=null?usd(x.avg,2):'—'}</td><td class="${cls(x.gain)}">${x.gain!=null?sgn(x.gain):'<span class="mut xs">sin PPC</span>'}</td><td class="${cls(x.gain)}">${x.avg>0?pct(x.pu/x.avg-1):'—'}</td></tr>`).join('')}</table></div>`:'<div class="mut s" style="margin-top:10px">Todavía no cerraste ninguna venta desde la base del 7/12/2026.</div>'}
+  <details><summary>¿Cómo leer esto?</summary><p class="help">Se arma solo con cada venta que cargás (a mano, por rotación o pegando). <b>Vendiste a</b> es el precio por unidad en dólares, ya descontada la comisión. <b>Te costó</b> es tu precio promedio de compra en ese momento. La diferencia por la cantidad es la ganancia o pérdida que ya quedó en el bolsillo. Si borrás la venta en Historial, se borra también de acá.</p></details></div>`
+}
+
+/* ---------- Operaciones de IOL posteriores a la base (hasta el 15/12/2026): se cargan una sola vez ---------- */
+const SEED={k:'iol-2026-12-15',
+  movs:[{id:'s_asts_1215',date:'2026-12-15',broker:'IOL',sym:'ASTS',qty:126,type:'venta',kind:'cedear',theme:'ESP',px:2690,fee:2255.65},
+        {id:'s_lly_1215',date:'2026-12-15',broker:'IOL',sym:'LLY',qty:7,type:'compra',kind:'cedear',theme:'FUE',px:42260,fee:1606.28}],
+  flows:[{id:'s_div_lly_1211',date:'2026-12-11',usd:0.41,src:'dividendo',dest:'IOL',note:'Dividendo LLY'},
+         {id:'s_ext_usd_1214',date:'2026-12-14',usd:0.82,src:'IOL',dest:'retiro',note:'Extracción IOL'},
+         {id:'s_ext_ars_1214',date:'2026-12-14',ars:9062.48,src:'IOL',dest:'retiro',note:'Extracción IOL'}]};
+let SEEDING=false;
+async function seedOps(){
+  S.seeds=S.seeds||{};if(S.seeds[SEED.k]||SEEDING)return;SEEDING=true;
+  try{
+    const add=[],fl=[];
+    for(const x of SEED.movs){
+      /* si ya la cargaste (pegando o a mano), no se duplica */
+      if(S.movs.some(m=>m.id===x.id||(m.date===x.date&&m.broker===x.broker&&m.type===x.type&&m.sym===x.sym&&Math.abs(m.qty-x.qty)<1e-9)))continue;
+      const mep=await mepOf(x.date);if(!(mep>0))return;
+      const pe=x.type==='venta'?x.px-x.fee/x.qty:x.px+x.fee/x.qty;
+      add.push({id:x.id,date:x.date,broker:x.broker,sym:x.sym,qty:x.qty,type:x.type,kind:x.kind,theme:x.theme,cur:'ARS',ccl:mep,priceArs:pe,pxUsd:null,fee:x.fee,pxRaw:x.px,src:'IOL'});
+    }
+    for(const x of SEED.flows){
+      if((S.flows||[]).some(f=>f.id===x.id))continue;
+      let u=x.usd,mep=null;if(x.ars){mep=await mepOf(x.date);if(!(mep>0))return;u=x.ars/mep}
+      fl.push({id:x.id,date:x.date,usd:u,ars:x.ars||null,mep,src:x.src,dest:x.dest,note:x.note});
+    }
+    S.seeds=S.seeds||{};if(S.seeds[SEED.k])return;
+    S.movs.push(...add);S.flows=(S.flows||[]).concat(fl);S.seeds[SEED.k]=1;save();
+    if(!document.querySelector('input:focus,select:focus,textarea:focus'))render();
+  }finally{SEEDING=false}
+}
+
+/* ---------- Simulador: prueba reglas de trading con historia real y las sigue con plata simulada ----------
+   Precios: cierres diarios en US$ de la acción en EEUU (data912). La señal se calcula con el cierre de un día
+   y la operación se simula al cierre del día siguiente, con comisión. No envía órdenes. */
+let TVIEW=localGet('mesa27_tview')||'bolsillo';
+let SIM={sym:'NVDA',strat:'sma',a:20,b:50,c:14,yrs:3,cap:10000,fee:null,busy:false,err:'',res:null};
+const SFULL={},SIMB={};let SIMBUSY=false;
+const SIM_NAME={sma:'Cruce de medias',rsi:'RSI',don:'Ruptura de canal'};
+const SIM_DEF={sma:['Media rápida (días)',20,'Media lenta (días)',50],rsi:['Comprar si RSI menor a',30,'Vender si RSI mayor a',60],don:['Entrada: máximo de N días',20,'Salida: mínimo de M días',10]};
+const SIM_HELP={sma:'Compra cuando la media rápida supera a la lenta y vende cuando vuelve a quedar por debajo. Sigue tendencias: gana en subas largas y pierde en mercados laterales.',
+  rsi:'Compra cuando el RSI cae por debajo del nivel de compra (el precio bajó fuerte) y vende cuando recupera el nivel de venta. Apuesta a rebotes.',
+  don:'Compra cuando el cierre supera el máximo de los últimos N días y vende cuando perfora el mínimo de los últimos M días.'};
+async function histFull(t){
+  if(SFULL[t]&&SFULL[t].d===today())return SFULL[t].b;
+  const j=await getJ(D912+'/historical/usa_stocks/'+encodeURIComponent(t),20000);
+  if(!j||!Array.isArray(j.prices)||!Array.isArray(j.dates))throw new Error('sin datos');
+  const b=[];for(let i=0;i<j.prices.length;i++){const c=+j.prices[i],d=String(j.dates[i]||'').slice(0,10);if(c>0&&/^\d{4}-\d{2}-\d{2}$/.test(d))b.push({date:d,close:c})}
+  b.sort((x,y)=>x.date.localeCompare(y.date));
+  if(b.length<60)throw new Error('pocos datos');SFULL[t]={d:today(),b};return b
+}
+function simSma(c,n){const o=new Array(c.length).fill(null);let s=0;for(let i=0;i<c.length;i++){s+=c[i];if(i>=n)s-=c[i-n];if(i>=n-1)o[i]=s/n}return o}
+function simRsi(c,n){const o=new Array(c.length).fill(null);let g=0,l=0;for(let i=1;i<c.length;i++){const ch=c[i]-c[i-1],up=Math.max(ch,0),dn=Math.max(-ch,0);
+  if(i<=n){g+=up;l+=dn;if(i===n){g/=n;l/=n;o[i]=l===0?100:100-100/(1+g/l)}}else{g=(g*(n-1)+up)/n;l=(l*(n-1)+dn)/n;o[i]=l===0?100:100-100/(1+g/l)}}return o}
+function simSignals(b,st,p){
+  const n=b.length,c=b.map(x=>x.close),w=new Array(n).fill(false);let inP=false;
+  if(st==='sma'){const f=simSma(c,p.a),s=simSma(c,p.b);for(let i=0;i<n;i++)w[i]=f[i]!=null&&s[i]!=null&&f[i]>s[i]}
+  else if(st==='rsi'){const r=simRsi(c,p.c);for(let i=0;i<n;i++){if(r[i]!=null){if(!inP&&r[i]<p.a)inP=true;else if(inP&&r[i]>p.b)inP=false}w[i]=inP}}
+  else{for(let i=0;i<n;i++){
+    if(i>=p.a&&!inP){let hi=-Infinity;for(let j=i-p.a;j<i;j++)hi=Math.max(hi,c[j]);if(c[i]>hi)inP=true}
+    else if(i>=p.b&&inP){let lo=Infinity;for(let j=i-p.b;j<i;j++)lo=Math.min(lo,c[j]);if(c[i]<lo)inP=false}
+    w[i]=inP}}
+  return w
+}
+function simRun(b,st,p,cap,fee,s){
+  s=s||0;const n=b.length,want=simSignals(b,st,p),eq=[],bh=[],tr=[];let cash=cap,sh=0,entry=null,fees=0,inD=0;
+  const bhSh=cap*(1-fee)/b[s].close;
+  for(let i=s;i<n;i++){const px=b[i].close;
+    if(i>0){
+      if(want[i-1]&&sh===0){fees+=cash*fee;sh=cash*(1-fee)/px;entry={d:b[i].date,px,cost:cash};cash=0}
+      else if(!want[i-1]&&sh>0){const g=sh*px;fees+=g*fee;cash=g*(1-fee);tr.push({din:entry.d,dout:b[i].date,pin:entry.px,pout:px,ret:cash/entry.cost-1,open:false});sh=0;entry=null}}
+    if(sh>0)inD++;eq.push(cash+sh*px);bh.push(bhSh*px)}
+  const m=eq.length-1;if(entry)tr.push({din:entry.d,dout:null,pin:entry.px,pout:b[n-1].close,ret:eq[m]/entry.cost-1,open:true});
+  const yrs=Math.max((Date.parse(b[n-1].date)-Date.parse(b[s].date))/31557600000,1/365.25);
+  const dd=a=>{let pk=a[0],x=0;for(const v of a){if(v>pk)pk=v;x=Math.min(x,v/pk-1)}return x};
+  const closed=tr.filter(t=>!t.open);
+  return{eq,bh,tr,yrs,cap,final:eq[m],bhFinal:bh[m],cagr:Math.pow(eq[m]/cap,1/yrs)-1,bhCagr:Math.pow(bh[m]/cap,1/yrs)-1,dd:dd(eq),bhDd:dd(bh),
+    closed:closed.length,wins:closed.filter(t=>t.ret>0).length,fees,exp:inD/(m+1),holding:sh>0,next:want[n-1],d0:b[s].date,d1:b[n-1].date}
+}
+function simParams(){
+  const s=SIM.strat;let a=+SIM.a,b=+SIM.b,c=Math.round(+SIM.c)||14;
+  if(s==='rsi'){a=Math.min(99,Math.max(1,a||30));b=Math.min(99,Math.max(1,b||60))}
+  else{a=Math.min(400,Math.max(2,Math.round(a)||20));b=Math.min(400,Math.max(2,Math.round(b)||50));if(s==='sma'&&a>=b)b=a+1}
+  return{a,b,c:Math.min(100,Math.max(2,c))}
+}
+function simFee(){return SIM.fee==null||SIM.fee===''?+S.trading.fee||0:Math.min(5,Math.max(0,+SIM.fee||0))}
+function simName(st,p){return SIM_NAME[st]+' '+(st==='rsi'?p.c+' ('+p.a+'/'+p.b+')':p.a+'/'+p.b)}
+function simStrat(v){if(!SIM_DEF[v])return;SIM.strat=v;SIM.a=SIM_DEF[v][1];SIM.b=SIM_DEF[v][3];SIM.res=null;render()}
+async function simGo(){
+  const sym=String(SIM.sym||'').trim().toUpperCase();
+  if(!/^[A-Z0-9.]{1,8}$/.test(sym)){SIM.err='Escribí un ticker, por ejemplo NVDA.';SIM.res=null;render();return}
+  const t=usTicker(sym);if(!t||!/^[A-Z0-9.]{1,8}$/.test(t)){SIM.err='No hay historial de EEUU para '+sym+'.';SIM.res=null;render();return}
+  SIM.sym=sym;SIM.busy=true;SIM.err='';render();
+  try{
+    const full=await histFull(t),d=new Date();d.setFullYear(d.getFullYear()-(+SIM.yrs||3));
+    const from=d.toISOString().slice(0,10),bars=full.filter(x=>x.date>=from);
+    if(bars.length<60)throw new Error('pocos datos');
+    const p=simParams(),cap=Math.max(100,+SIM.cap||10000),fee=simFee()/100;
+    SIM.res={...simRun(bars,SIM.strat,p,cap,fee,0),sym,t,strat:SIM.strat,p,fee};
+  }catch(e){SIM.err='No pude traer el historial de '+t+'. Probá de nuevo o con otro ticker.';SIM.res=null}
+  SIM.busy=false;render()
+}
+function simChart(r){
+  const W=600,H=200,n=r.eq.length;let mn=Infinity,mx=-Infinity;for(let i=0;i<n;i++){mn=Math.min(mn,r.eq[i],r.bh[i]);mx=Math.max(mx,r.eq[i],r.bh[i])}
+  const lo=mn,hi=mx,pad=(mx-mn)*.06||1;mn-=pad;mx+=pad;const Y=v=>(H-(v-mn)/(mx-mn)*H).toFixed(1),step=Math.max(1,Math.floor(n/300));
+  const path=a=>{let s='';for(let i=0;i<n-1;i+=step)s+=(s?'L':'M')+(i/(n-1)*W).toFixed(1)+' '+Y(a[i]);return s+(s?'L':'M')+W+' '+Y(a[n-1])};
+  return`<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" style="width:100%;height:200px;display:block;background:var(--card2);border-radius:10px" role="img" aria-label="Evolución del capital de la estrategia contra comprar y mantener"><line x1="0" x2="${W}" y1="${Y(r.cap)}" y2="${Y(r.cap)}" stroke="#475569" stroke-dasharray="4 4" vector-effect="non-scaling-stroke"/><path d="${path(r.bh)}" fill="none" stroke="#8b98a8" stroke-width="1.5" vector-effect="non-scaling-stroke"/><path d="${path(r.eq)}" fill="none" stroke="#3b82f6" stroke-width="2" vector-effect="non-scaling-stroke"/></svg>
+  <div class="xs mut" style="display:flex;justify-content:space-between;gap:8px;margin-top:4px"><span>${r.d0}</span><span>entre ${usd(lo)} y ${usd(hi)}</span><span>${r.d1}</span></div>
+  <div class="xs mut" style="margin-top:4px"><span class="dot" style="background:#3b82f6"></span>Estrategia · <span class="dot" style="background:#8b98a8"></span>Comprar y mantener · línea punteada = capital inicial</div>`
+}
+function simFollow(){
+  const r=SIM.res;if(!r){alert('Primero corré una simulación.');return}
+  S.sim=S.sim||{bots:[]};S.sim.bots=S.sim.bots||[];
+  if(S.sim.bots.some(b=>b.t===r.t&&b.strat===r.strat&&b.p.a===r.p.a&&b.p.b===r.p.b&&b.p.c===r.p.c)){alert('Ya estás siguiendo esa estrategia en '+r.sym+'.');return}
+  S.sim.bots.push({id:'b'+Date.now().toString(36),sym:r.sym,t:r.t,strat:r.strat,p:{...r.p},cap:r.cap,fee:r.fee,start:today()});save();render()
+}
+function simDel(id){if(!confirm('¿Dejar de seguir esta estrategia? Se borra su historial simulado.'))return;S.sim.bots=S.sim.bots.filter(b=>b.id!==id);delete SIMB[id];save();render()}
+async function simBots(){
+  if(SIMBUSY)return;const todo=((S.sim&&S.sim.bots)||[]).filter(b=>!SIMB[b.id]||SIMB[b.id].d!==today());if(!todo.length)return;SIMBUSY=true;
+  for(const b of todo){
+    try{
+      if(!SIM_NAME[b.strat]||!/^[A-Z0-9.]{1,8}$/.test(String(b.t||''))||!/^\d{4}-\d{2}-\d{2}$/.test(String(b.start||'')))throw new Error('mal');
+      const full=await histFull(b.t);let s=-1;for(let i=0;i<full.length;i++)if(full[i].date>b.start){s=i;break}
+      const from=Math.max(0,(s<0?full.length:s)-520),bars=full.slice(from),s2=s<0?-1:s-from,last=bars[bars.length-1].date;
+      if(s2<1){const w=simSignals(bars,b.strat,b.p);SIMB[b.id]={d:today(),wait:true,next:w[w.length-1],last}}
+      else SIMB[b.id]={d:today(),r:simRun(bars,b.strat,b.p,+b.cap||10000,+b.fee||0,s2),last,days:bars.length-s2}
+    }catch(e){SIMB[b.id]={d:today(),err:'No pude traer los precios de '+String(b.t||'')+'.'}}
+  }
+  SIMBUSY=false;if(TAB==='trading'&&TVIEW==='sim'&&!document.querySelector('input:focus,select:focus,textarea:focus'))render()
+}
+function simBotRow(b){
+  const x=SIMB[b.id],nm=`<b>${esc(b.sym)}</b> · ${esc(simName(b.strat,b.p||{}))}`;let tag,act,body='';
+  const fd=d=>d.slice(8,10)+'/'+d.slice(5,7);
+  if(!x){tag='<span class="tag">cargando</span>';act='Leyendo precios…'}
+  else if(x.err){tag='<span class="tag warn">sin datos</span>';act=esc(x.err)}
+  else if(x.wait){tag='<span class="tag">empieza en la próxima rueda</span>';act='Próxima rueda: '+(x.next?'comprar':'esperar en efectivo');body=`<div class="s mut">Capital simulado ${usd(b.cap)} · señal con el cierre del ${fd(x.last)}</div>`}
+  else{const r=x.r,ret=r.final/r.cap-1;tag=`<span class="tag ${r.holding?'hot':''}">${r.holding?'invertido':'en efectivo'}</span>`;
+    act='Próxima rueda: '+(r.next&&!r.holding?'comprar':!r.next&&r.holding?'vender':r.holding?'mantener':'esperar en efectivo');
+    body=`<div class="s">Capital simulado <b class="${cls(ret)}">${usd(r.final)} (${pct(ret)})</b> · comprar y mantener ${pct(r.bhFinal/r.cap-1)}</div><div class="s mut">${x.days} rueda${x.days===1?'':'s'} desde el ${fd(b.start)} · ${r.tr.length} operaci${r.tr.length===1?'ón':'ones'} · señal con el cierre del ${fd(x.last)}</div>`}
+  return`<div class="rc"><div class="rh"><div>${nm}${tag}</div><button class="btn sec sm" onclick="simDel('${esc(b.id)}')">×</button></div><div class="s"><b>${act}</b></div>${body}</div>`
+}
+function rSim(){
+  const d=SIM_DEF[SIM.strat],r=SIM.res,bots=(S.sim&&S.sim.bots)||[];
+  const syms=[...new Set([...consolidated().map(c=>c.sym),...Object.values(S.watch).flat()])].filter(s=>/^[A-Z0-9.]{1,8}$/.test(s));
+  setTimeout(simBots,0);
+  let out=`<div class="card"><h2>Simulador de estrategias <small>historia real, plata simulada</small></h2>
+  <p class="help" style="margin:0 0 10px">Probá una regla contra el historial antes de arriesgar plata. Usa el precio en dólares de la acción en EEUU. No envía órdenes.</p>
+  <div class="f"><div><label>Ticker</label><input list="simL" value="${esc(SIM.sym)}" placeholder="NVDA" autocapitalize="characters" onchange="SIM.sym=this.value;SIM.res=null"><datalist id="simL">${syms.map(s=>`<option value="${esc(s)}">`).join('')}</datalist></div>
+  <div><label>Historia</label><select onchange="SIM.yrs=+this.value;SIM.res=null">${[1,3,5,10].map(y=>`<option value="${y}"${+SIM.yrs===y?' selected':''}>${y} año${y>1?'s':''}</option>`).join('')}</select></div>
+  <div><label>Regla</label><select onchange="simStrat(this.value)">${Object.keys(SIM_NAME).map(k=>`<option value="${k}"${SIM.strat===k?' selected':''}>${SIM_NAME[k]}</option>`).join('')}</select></div>
+  <div><label>${d[0]}</label><input type="number" step="1" value="${esc(SIM.a)}" onchange="SIM.a=this.value;SIM.res=null"></div>
+  <div><label>${d[2]}</label><input type="number" step="1" value="${esc(SIM.b)}" onchange="SIM.b=this.value;SIM.res=null"></div>
+  ${SIM.strat==='rsi'?`<div><label>Período del RSI</label><input type="number" step="1" value="${esc(SIM.c)}" onchange="SIM.c=this.value;SIM.res=null"></div>`:''}
+  <div><label>Capital US$</label><input type="number" step="100" value="${esc(SIM.cap)}" onchange="SIM.cap=this.value;SIM.res=null"></div>
+  <div><label>Comisión % por punta</label><input type="number" step="0.05" value="${esc(simFee())}" onchange="SIM.fee=this.value;SIM.res=null"></div></div>
+  <p class="help">${SIM_HELP[SIM.strat]}</p>
+  <button class="btn" style="margin-top:8px" onclick="simGo()"${SIM.busy?' disabled':''}>${SIM.busy?'Simulando…':'Simular'}</button>
+  ${SIM.err?`<div class="al r" style="margin-top:10px">${esc(SIM.err)}</div>`:''}</div>`;
+  if(r){const diff=r.final-r.bhFinal,need=Math.pow(10,1/2)-1;
+    out+=`<div class="card"><h2>${esc(r.sym)} · ${esc(simName(r.strat,r.p))} <small>${r.d0} a ${r.d1}</small></h2>
+    <div class="al ${diff>0?'g':'r'}">${diff>0?'Le ganó a':'Rindió menos que'} comprar y mantener por <b>${usd(Math.abs(diff))}</b> (${usd(r.final)} contra ${usd(r.bhFinal)}).</div>
+    <div class="grid"><div class="kpi"><div class="l">Capital final</div><div class="v ${cls(r.final-r.cap)}">${usd(r.final)}</div><div class="xs mut">${pct(r.final/r.cap-1)} en ${num(r.yrs,1)} años</div></div>
+    <div class="kpi"><div class="l">Rendimiento anual</div><div class="v ${cls(r.cagr)}">${pct(r.cagr)}</div><div class="xs mut">comprar y mantener ${pct(r.bhCagr)}</div></div>
+    <div class="kpi"><div class="l">Peor caída</div><div class="v r">${pct(r.dd)}</div><div class="xs mut">comprar y mantener ${pct(r.bhDd)}</div></div>
+    <div class="kpi"><div class="l">Operaciones</div><div class="v">${r.tr.length}</div><div class="xs mut">${r.closed?num(r.wins/r.closed*100,0)+'% ganadoras':'ninguna cerrada'}</div></div>
+    <div class="kpi"><div class="l">Tiempo invertido</div><div class="v">${num(r.exp*100,0)}%</div><div class="xs mut">comisiones ${usd(r.fees)}</div></div></div>
+    <div style="margin-top:10px">${simChart(r)}</div>
+    <p class="help">Para multiplicar el capital por 10 en 2 años hace falta ${pct(need,0)} anual. Esta regla rindió ${pct(r.cagr)} anual en este período. Si ves un número enorme, desconfiá: suele ser un período excepcional o parámetros ajustados hasta que el gráfico se vea bien.</p>
+    <button class="btn" style="margin-top:8px" onclick="simFollow()">Seguir con plata simulada desde hoy</button>
+    ${r.tr.length?`<details><summary>Ver las ${r.tr.length} operaciones</summary><div class="tw" style="margin-top:8px"><table><tr><th>Entrada</th><th>Salida</th><th>Compra</th><th>Venta</th><th>Resultado</th></tr>${r.tr.slice().reverse().map(t=>`<tr><td>${t.din}</td><td>${t.open?'abierta':t.dout}</td><td>${num(t.pin,2)}</td><td>${num(t.pout,2)}</td><td class="${cls(t.ret)}">${pct(t.ret)}</td></tr>`).join('')}</table></div></details>`:'<p class="help">La regla no generó ninguna operación en este período.</p>'}
+    </div>`}
+  out+=`<div class="card"><h2>Estrategias en seguimiento <small>${bots.length}</small></h2>
+  ${bots.length?bots.map(simBotRow).join(''):'<div class="mut s">Todavía no seguís ninguna. Corré una simulación y tocá "Seguir con plata simulada desde hoy".</div>'}
+  <p class="help">Cada estrategia arranca en efectivo el día que la empezás a seguir y se recalcula sola con los precios nuevos. La señal sale del cierre de un día y la operación se simula al cierre del siguiente. El historial de precios llega con uno o dos días de demora.</p></div>
+  <div class="card"><h2>Límites del simulador</h2><div class="s">Usa un precio por día, así que no sirve para scalping ni operaciones dentro del día. Compra con todo el capital, sin apalancamiento ni ventas en corto. Mide la acción en dólares en EEUU: el CEDEAR en pesos además se mueve con el dólar. Que una regla haya funcionado no garantiza que siga funcionando.</div></div>`;
+  return out
+}
+
 /* ---------- Ajustes ---------- */
 function rAjustes(){return`<div class="card"><h2>Caja por broker</h2>${Object.keys(S.cash).map(b=>`<div class="f"><div><label>${b} US$</label><input type="number" step="any" value="${S.cash[b].usd}" onchange="S.cash['${b}'].usd=+this.value;save()"></div><div><label>${b} ARS</label><input type="number" step="any" value="${S.cash[b].ars}" onchange="S.cash['${b}'].ars=+this.value;save()"></div></div>`).join('')}
   <div class="f"><div><label>Efectivo fuera de brokers US$ (saldo en la base)</label><input type="number" value="${S.extraCash||0}" onchange="S.extraCash=+this.value;save()"></div></div></div>
@@ -654,7 +850,7 @@ function rAjustes(){return`<div class="card"><h2>Caja por broker</h2>${Object.ke
   <div class="card"><h2>Investor Trust (US$, manual)</h2>${S.it.map((x,i)=>`<div class="f"><input value="${esc(x.n)}" onchange="S.it[${i}].n=this.value;save()"><input type="number" value="${x.usd}" onchange="S.it[${i}].usd=+this.value;save()"></div>`).join('')}</div>
   <div class="card"><h2>Mercado</h2><div class="f"><div><label>Dólar para valuar</label><select onchange="S.settings.fxMode=this.value;save();render()"><option value="mep"${S.settings.fxMode!=='ccl'?' selected':''}>MEP (recomendado)</option><option value="ccl"${S.settings.fxMode==='ccl'?' selected':''}>CCL</option></select></div><div><label>Dólar manual (vacío = automático)</label><input value="${esc(S.settings.cclManual)}" onchange="S.settings.cclManual=this.value;save();render()"></div></div>
   <label>Proxies para técnicos (ticker=EEUU; vacío = sin datos)</label><input value="${Object.entries(S.settings.proxies).map(([k,v])=>k+'='+v).join(', ')}" onchange="S.settings.proxies=Object.fromEntries(this.value.split(',').map(s=>s.trim()).filter(Boolean).map(s=>s.split('=').map(x=>x.trim())));save();refreshTech()">
-  <p class="help">Versión 2.5 · base 7/12/2026 · Estado: MEP ${M.status.mep?'✓':'✗'} · CCL ${M.status.ccl?'✓':'✗'} · CEDEARs ${M.status.ced?'✓':'✗'} · cripto ${M.status.cg?'✓':'✗'} · técnicos ${M.status.hist||0} tickers</p>
+  <p class="help">Versión 2.6 · base 7/12/2026 · Estado: MEP ${M.status.mep?'✓':'✗'} · CCL ${M.status.ccl?'✓':'✗'} · CEDEARs ${M.status.ced?'✓':'✗'} · cripto ${M.status.cg?'✓':'✗'} · técnicos ${M.status.hist||0} tickers</p>
   <button class="btn sec sm" onclick="clearHist()">Forzar recarga de historiales</button></div>
   <div class="card"><h2>Sincronización entre dispositivos</h2><p class="help">Ya viene conectada a tu proyecto Firebase <b>mesa-maxi</b>: no hay que pegar nada. Todo lo que cargás se guarda en la nube (<code>mesas/${esc(S.settings.mesaId)}</code>) y aparece en cualquier dispositivo donde abras la Mesa. El cuadro de abajo es solo para usar otro proyecto.</p>
   <textarea id="fbCfg" rows="5" placeholder="Vacío = proyecto mesa-maxi (incluido)">${esc(S.settings.firebase)}</textarea>
@@ -694,7 +890,7 @@ async function refreshTech(){setStatus('calculando técnicos…');await loadTech
 function stamp(){const h=hhmm();setStatus(`${M.status.ced?'●':'○'} ${h} · ${FB.state==='ok'?'☁✓':FB.state==='err'?'☁✗':'☁…'}<br>${fxName()} ${num(ccl(),1)}`)}
 async function boot(){render();const sync=fbInit().then(()=>cloudPull()).catch(()=>{});await loadLive();
   /* el total de arranque se fija después de bajar la nube, y no cuenta como cambio: no pisa lo que haya ahí */
-  Promise.race([sync,new Promise(r=>setTimeout(r,8000))]).then(()=>{if(S.plan.baseTotal==null&&M.status.ced&&(M.mep||M.ccl)){S.plan.baseTotal=Math.round(totals().total);localSet(KEY,JSON.stringify(S));if(S.ts)cloudPush();render()}});
+  Promise.race([sync,new Promise(r=>setTimeout(r,8000))]).then(()=>{if(S.plan.baseTotal==null&&M.status.ced&&(M.mep||M.ccl)){S.plan.baseTotal=Math.round(totals().total);localSet(KEY,JSON.stringify(S));if(S.ts)cloudPush();render()}if(FB.state==='ok')seedOps()});
   render();setStatus('historiales…');await loadTech();render();stamp();radarAuto()}
 boot();
 /* al volver a la app, trae lo que se haya cargado en otro dispositivo */
