@@ -447,8 +447,8 @@ function newW(){const v=document.getElementById('wNew').value.trim();if(!v)retur
 let MVIEW='lista';
 function rMovs(){
   const rot=rotations();
-  return`<div class="seg">${[['lista','Historial'],['nuevo','Compra / venta'],['rotar','Rotación'],['aporte','Aporte / traspaso']].map(([k,l])=>`<button class="${MVIEW===k?'on':''}" onclick="MVIEW='${k}';render()">${l}</button>`).join('')}</div>
-  ${MVIEW==='nuevo'?formMov():MVIEW==='rotar'?formRot():MVIEW==='aporte'?formFlow():''}
+  return`<div class="seg">${[['lista','Historial'],['nuevo','Compra / venta'],['rotar','Rotación'],['aporte','Aporte / traspaso'],['pegar','Pegar']].map(([k,l])=>`<button class="${MVIEW===k?'on':''}" onclick="MVIEW='${k}';render()">${l}</button>`).join('')}</div>
+  ${MVIEW==='nuevo'?formMov():MVIEW==='rotar'?formRot():MVIEW==='aporte'?formFlow():MVIEW==='pegar'?formPaste():''}
   ${rot.length?`<div class="card"><h2>¿Las rotaciones sumaron? <small>vs. haberse quedado quieto</small></h2><div class="tw"><table><tr><th>Fecha</th><th>Salió → Entró</th><th>Hoy vale</th><th>Si no rotabas</th><th>Diferencia</th></tr>${rot.map(r=>`<tr><td>${r.date.slice(5)}</td><td>${r.from} → ${r.to}</td><td>${usd(r.now)}</td><td>${usd(r.alt)}</td><td class="${cls(r.now-r.alt)}">${usd(r.now-r.alt)}</td></tr>`).join('')}</table></div></div>`:''}
   ${flowsCard()}
   <div class="card"><h2>Compras y ventas desde la base <small>${S.movs.length}</small></h2>
@@ -480,6 +480,52 @@ function addMov(){const c=+document.getElementById('mC').value;const m=readMov('
   if(m.type==='venta'){const h=holdings().find(h=>h.id===m.broker+'_'+m.sym);if(!h||h.qty<m.qty-1e-9){alert('No tenés esa cantidad en '+m.broker);return}}
   S.movs.push(m);save();MVIEW='lista';render()}
 function addRot(){const c=+document.getElementById('rC').value;const a=readMov('ra','venta',c,null),b=readMov('rb','compra',c,document.getElementById('rTh').value);if(!a||!b)return;const h=holdings().find(h=>h.id===a.broker+'_'+a.sym);if(!h||h.qty<a.qty-1e-9){alert('No tenés esa cantidad de '+a.sym);return}const r='r'+Date.now();a.rotId=r;b.rotId=r;b.date=a.date;S.movs.push(a,b);save();MVIEW='lista';render()}
+/* ---------- Pegar operaciones: una por línea, fecha;broker;operación;ticker;cantidad;precio;moneda;comisión ---------- */
+let PASTE={text:'',rows:null,msg:''};
+function pNum(s){s=String(s??'').replace(/[\s$]/g,'');if(s.includes(',')&&s.includes('.'))s=s.replace(/\./g,'').replace(',','.');else s=s.replace(',','.');return s===''?NaN:+s}
+function pDate(s){s=String(s||'').trim();let m=s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/);if(m)return m[1]+'-'+m[2].padStart(2,'0')+'-'+m[3].padStart(2,'0');m=s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{2,4})$/);if(m)return(m[3].length===2?'20'+m[3]:m[3])+'-'+m[2].padStart(2,'0')+'-'+m[1].padStart(2,'0');return null}
+function themeOf(sym){const p=S.positions.find(q=>q.sym===sym)||S.movs.find(q=>q.sym===sym&&q.theme);if(p&&p.theme)return p.theme;const W={'IA':'IA','Espacial':'ESP','Nuclear':'NUC','Cripto':'CRI'};for(const n in S.watch)if(S.watch[n].includes(sym))for(const k in W)if(n.startsWith(k))return W[k];return'FUE'}
+function formPaste(){const R=PASTE.rows,ok=R?R.filter(r=>!r.err&&!r.dup):[],bad=R?R.filter(r=>r.err):[];
+  return`<div class="card"><h2>Pegar operaciones <small>el texto te lo arma Claude</small></h2><p class="help">Pegá acá el texto de las operaciones (una por línea) y tocá Revisar. Formato: fecha;broker;compra o venta;ticker;cantidad;precio;ARS o USD;comisión. La comisión es el total de la operación y se descuenta sola: en una venta baja lo que cobrás, en una compra sube lo que pagás.</p>
+  <textarea id="pT" rows="5" placeholder="2026-12-15;IOL;venta;ASTS;126;2690;ARS;2255.65" oninput="PASTE.text=this.value;PASTE.rows=null">${esc(PASTE.text)}</textarea>
+  <div style="margin-top:8px"><button class="btn sec" onclick="pastePrev()">Revisar</button></div>
+  ${PASTE.msg?`<p class="help">${esc(PASTE.msg)}</p>`:''}
+  ${R?`<div class="tw" style="margin-top:10px"><table><tr><th>Fecha</th><th>Broker</th><th>Op.</th><th>Ticker</th><th>Cant.</th><th>Precio neto</th><th>US$</th><th>Estado</th></tr>${R.map(r=>{const m=r.mov;return m?`<tr><td>${m.date.slice(8,10)}/${m.date.slice(5,7)}</td><td>${m.broker}</td><td class="${m.type==='compra'?'g':'r'}">${m.type}</td><td>${esc(m.sym)}</td><td>${num(m.qty,m.kind==='cripto'?4:0)}</td><td>${m.pxUsd!=null?usd(m.pxUsd,2):ars(m.priceArs)}</td><td>${usd(movUsd(m))}</td><td class="${r.err?'r':r.dup?'mut':'g'}" style="white-space:normal">${r.err?esc(r.err):r.dup?'ya estaba cargada':'lista'}</td></tr>`:`<tr><td colspan="7" class="mut" style="white-space:normal;text-align:left">${esc(r.raw)}</td><td class="r" style="white-space:normal">${esc(r.err)}</td></tr>`}).join('')}</table></div>
+  ${bad.length?`<p class="help r">Hay ${bad.length} línea(s) con error. Corregilas o borralas y volvé a tocar Revisar.</p>`:ok.length?`<button class="btn" style="margin-top:10px" onclick="pasteAdd()">Cargar ${ok.length} operaci${ok.length>1?'ones':'ón'}</button>`:'<p class="help">No hay nada nuevo para cargar.</p>'}`:''}
+  </div>`}
+async function pastePrev(){
+  const el=document.getElementById('pT');if(el)PASTE.text=el.value;
+  const lines=PASTE.text.split(/\r?\n/).map(l=>l.trim()).filter(l=>l&&!l.startsWith('#'));
+  if(!lines.length){PASTE.rows=null;PASTE.msg='Pegá el texto primero.';render();return}
+  PASTE.rows=null;PASTE.msg='Revisando…';render();
+  const have={};holdings().forEach(h=>have[h.id]=h.qty);const rows=[];
+  for(const l of lines){
+    const f=l.split(/[;\t|]/).map(x=>x.trim());const r={raw:l,err:''};rows.push(r);
+    if(f.length<7){r.err='faltan datos (son 7 campos separados por ;)';continue}
+    const date=pDate(f[0]),broker=['IOL','Santander','Binance'].find(b=>b.toLowerCase()===f[1].toLowerCase());
+    const op=f[2].toLowerCase(),type=op.startsWith('c')?'compra':op.startsWith('v')?'venta':null;
+    let sym=f[3].toUpperCase();const qty=pNum(f[4]),px=pNum(f[5]),mon=f[6].toUpperCase();
+    let fee=0,mep=null,theme=null,bad='';
+    f.slice(7).forEach(x=>{if(!x)return;const i=x.indexOf('=');if(i<0){const n=pNum(x);if(n>=0)fee=n;else bad='comisión inválida';return}const k=x.slice(0,i).trim().toLowerCase(),v=x.slice(i+1).trim();if(k==='mep')mep=pNum(v);else if(k==='tema'&&THEMES[v.toUpperCase()])theme=v.toUpperCase();else if(k==='comision'||k==='comisión')fee=pNum(v)});
+    if(!date){r.err='fecha inválida';continue}if(date>today()){r.err='fecha futura';continue}
+    if(!broker){r.err='broker desconocido';continue}if(!type){r.err='operación: compra o venta';continue}
+    if(!sym||!(qty>0)||!(px>0)){r.err='ticker, cantidad o precio inválidos';continue}
+    if(bad||!(fee>=0)){r.err=bad||'comisión inválida';continue}
+    const cur=broker==='Binance'||/^(USD|US\$|U\$S|D[OÓ]LARES)$/.test(mon)?'USD':/^(ARS|PESOS|\$)$/.test(mon)?'ARS':null;
+    if(!cur){r.err='moneda: ARS o USD';continue}
+    if(broker!=='Binance'&&sym.length>3&&sym.endsWith('D')&&sym!=='YPFD'&&!S.positions.some(q=>q.sym===sym)&&(M.ced[sym.slice(0,-1)]||S.positions.some(q=>q.sym===sym.slice(0,-1))))sym=sym.slice(0,-1);
+    const kind=broker==='Binance'?'cripto':(sym==='YPFD'||(M.stk[sym]&&!M.ced[sym]))?'accion':'cedear';
+    if(cur==='ARS'&&!(mep>0))mep=await mepOf(date);
+    if(cur==='ARS'&&!(mep>0)){r.err='no pude traer el dólar MEP de esa fecha; probá de nuevo o agregá ;mep=1650 al final';continue}
+    const pe=type==='venta'?px-fee/qty:px+fee/qty;if(!(pe>0)){r.err='la comisión es mayor que la operación';continue}
+    r.mov={id:'m'+Date.now()+Math.random().toString(36).slice(2,6),date,broker,sym,qty,type,kind,theme:theme||themeOf(sym),cur,ccl:mep>0?mep:null,priceArs:cur==='ARS'?pe:null,pxUsd:cur==='USD'?pe:null,fee,pxRaw:px,src:'pegado'};
+    r.dup=S.movs.some(m=>m.date===date&&m.broker===broker&&m.type===type&&m.sym===sym&&Math.abs(m.qty-qty)<1e-9&&Math.abs((m.pxRaw??m.priceArs??m.pxUsd)-px)<1e-6);
+    if(r.dup)continue;
+    const id=broker+'_'+sym;
+    if(type==='venta'){if((have[id]||0)<qty-1e-9){r.err='no tenés esa cantidad en '+broker+' (hay '+num(have[id]||0,kind==='cripto'?4:0)+')';continue}have[id]-=qty}else have[id]=(have[id]||0)+qty;
+  }
+  PASTE.rows=rows;PASTE.msg='';render()}
+function pasteAdd(){const R=PASTE.rows;if(!R){alert('Tocá Revisar primero');return}if(R.some(r=>r.err)){alert('Hay líneas con error');return}const ok=R.filter(r=>!r.dup).map(r=>r.mov);if(!ok.length)return;S.movs.push(...ok);save();PASTE={text:'',rows:null,msg:''};MVIEW='lista';render()}
 function delMov(id){const m=S.movs.find(x=>x.id===id);if(!confirm('¿Borrar este movimiento'+(m?.rotId?' (y su par de rotación)':'')+'?'))return;S.movs=S.movs.filter(x=>x.id!==id&&!(m.rotId&&x.rotId===m.rotId));save();render()}
 function rotations(){const g={};S.movs.filter(m=>m.rotId).forEach(m=>{(g[m.rotId]=g[m.rotId]||{})[m.type]=m});
   return Object.values(g).filter(x=>x.venta&&x.compra).map(({venta:a,compra:b})=>{const bp=x=>x.kind==='cripto'?x.pxUsd:movArs(x);const pa={kind:a.kind,sym:a.sym,basePx:bp(a)},pb={kind:b.kind,sym:b.sym,basePx:bp(b)};return{date:a.date,from:a.sym,to:b.sym,now:b.qty*priceUsd(pb),alt:a.qty*priceUsd(pa)}})}
@@ -608,7 +654,7 @@ function rAjustes(){return`<div class="card"><h2>Caja por broker</h2>${Object.ke
   <div class="card"><h2>Investor Trust (US$, manual)</h2>${S.it.map((x,i)=>`<div class="f"><input value="${esc(x.n)}" onchange="S.it[${i}].n=this.value;save()"><input type="number" value="${x.usd}" onchange="S.it[${i}].usd=+this.value;save()"></div>`).join('')}</div>
   <div class="card"><h2>Mercado</h2><div class="f"><div><label>Dólar para valuar</label><select onchange="S.settings.fxMode=this.value;save();render()"><option value="mep"${S.settings.fxMode!=='ccl'?' selected':''}>MEP (recomendado)</option><option value="ccl"${S.settings.fxMode==='ccl'?' selected':''}>CCL</option></select></div><div><label>Dólar manual (vacío = automático)</label><input value="${esc(S.settings.cclManual)}" onchange="S.settings.cclManual=this.value;save();render()"></div></div>
   <label>Proxies para técnicos (ticker=EEUU; vacío = sin datos)</label><input value="${Object.entries(S.settings.proxies).map(([k,v])=>k+'='+v).join(', ')}" onchange="S.settings.proxies=Object.fromEntries(this.value.split(',').map(s=>s.trim()).filter(Boolean).map(s=>s.split('=').map(x=>x.trim())));save();refreshTech()">
-  <p class="help">Versión 2.4 · base 7/12/2026 · Estado: MEP ${M.status.mep?'✓':'✗'} · CCL ${M.status.ccl?'✓':'✗'} · CEDEARs ${M.status.ced?'✓':'✗'} · cripto ${M.status.cg?'✓':'✗'} · técnicos ${M.status.hist||0} tickers</p>
+  <p class="help">Versión 2.5 · base 7/12/2026 · Estado: MEP ${M.status.mep?'✓':'✗'} · CCL ${M.status.ccl?'✓':'✗'} · CEDEARs ${M.status.ced?'✓':'✗'} · cripto ${M.status.cg?'✓':'✗'} · técnicos ${M.status.hist||0} tickers</p>
   <button class="btn sec sm" onclick="clearHist()">Forzar recarga de historiales</button></div>
   <div class="card"><h2>Sincronización entre dispositivos</h2><p class="help">Ya viene conectada a tu proyecto Firebase <b>mesa-maxi</b>: no hay que pegar nada. Todo lo que cargás se guarda en la nube (<code>mesas/${esc(S.settings.mesaId)}</code>) y aparece en cualquier dispositivo donde abras la Mesa. El cuadro de abajo es solo para usar otro proyecto.</p>
   <textarea id="fbCfg" rows="5" placeholder="Vacío = proyecto mesa-maxi (incluido)">${esc(S.settings.firebase)}</textarea>
