@@ -138,7 +138,7 @@ function localSet(k,v){try{localStorage.setItem(k,v);return true}catch(e){return
 function adopt(s){if(!s||!s.v)return null;if(s.v<BASE.v){const k={};['watch','trading','settings'].forEach(x=>{if(s[x])k[x]=s[x]});k.agenda=(s.agenda||[]).filter(a=>a.date>=BASE.base);k.prevMovs=s.movs||[];s=k}const o=merge(structuredClone(BASE),s);o.v=BASE.v;return o}
 function load(){try{const o=adopt(JSON.parse(localGet(KEY)));if(o)return o}catch(e){}return structuredClone(BASE)}
 function merge(b,s){for(const k in s){if(s[k]&&typeof s[k]==='object'&&!Array.isArray(s[k])&&b[k]&&typeof b[k]==='object'&&!Array.isArray(b[k]))b[k]=merge(b[k],s[k]);else b[k]=s[k]}return b}
-function save(){S.ts=Date.now();localSet(KEY,JSON.stringify(S));cloudPush()}
+function save(){S.ts=Date.now();localSet(KEY,JSON.stringify(S));cloudPush();alertPush()}
 
 /* ---------- Formato ---------- */
 const nf=(d)=>new Intl.NumberFormat('es-AR',{minimumFractionDigits:d,maximumFractionDigits:d});
@@ -187,7 +187,7 @@ async function loadTech(){
   await Promise.all(Array.from({length:6},worker));
   const spy=M.hist.SPY;
   for(const t of list){const c=M.hist[t];if(c)M.tech[t]=tech(withLive(t,c),spy?withLive('SPY',spy):null)}
-  M.status.hist=Object.keys(M.tech).length;
+  M.status.hist=Object.keys(M.tech).length;alertPush();
 }
 function withLive(t,c){const l=M.usa[t];return l&&l.c>0?c.concat([l.c]):c}
 function emaArr(a,n){if(a.length<n)return[];const k=2/(n+1);let e=a.slice(0,n).reduce((x,y)=>x+y,0)/n;const o=new Array(n-1).fill(null);o.push(e);for(let i=n;i<a.length;i++){e=a[i]*k+e*(1-k);o.push(e)}return o}
@@ -850,7 +850,7 @@ function rAjustes(){return`<div class="card"><h2>Caja por broker</h2>${Object.ke
   <div class="card"><h2>Investor Trust (US$, manual)</h2>${S.it.map((x,i)=>`<div class="f"><input value="${esc(x.n)}" onchange="S.it[${i}].n=this.value;save()"><input type="number" value="${x.usd}" onchange="S.it[${i}].usd=+this.value;save()"></div>`).join('')}</div>
   <div class="card"><h2>Mercado</h2><div class="f"><div><label>Dólar para valuar</label><select onchange="S.settings.fxMode=this.value;save();render()"><option value="mep"${S.settings.fxMode!=='ccl'?' selected':''}>MEP (recomendado)</option><option value="ccl"${S.settings.fxMode==='ccl'?' selected':''}>CCL</option></select></div><div><label>Dólar manual (vacío = automático)</label><input value="${esc(S.settings.cclManual)}" onchange="S.settings.cclManual=this.value;save();render()"></div></div>
   <label>Proxies para técnicos (ticker=EEUU; vacío = sin datos)</label><input value="${Object.entries(S.settings.proxies).map(([k,v])=>k+'='+v).join(', ')}" onchange="S.settings.proxies=Object.fromEntries(this.value.split(',').map(s=>s.trim()).filter(Boolean).map(s=>s.split('=').map(x=>x.trim())));save();refreshTech()">
-  <p class="help">Versión 2.6 · base 7/12/2026 · Estado: MEP ${M.status.mep?'✓':'✗'} · CCL ${M.status.ccl?'✓':'✗'} · CEDEARs ${M.status.ced?'✓':'✗'} · cripto ${M.status.cg?'✓':'✗'} · técnicos ${M.status.hist||0} tickers</p>
+  <p class="help">Versión 2.7 · base 7/12/2026 · Estado: MEP ${M.status.mep?'✓':'✗'} · CCL ${M.status.ccl?'✓':'✗'} · CEDEARs ${M.status.ced?'✓':'✗'} · cripto ${M.status.cg?'✓':'✗'} · técnicos ${M.status.hist||0} tickers</p>
   <button class="btn sec sm" onclick="clearHist()">Forzar recarga de historiales</button></div>
   <div class="card"><h2>Sincronización entre dispositivos</h2><p class="help">Ya viene conectada a tu proyecto Firebase <b>mesa-maxi</b>: no hay que pegar nada. Todo lo que cargás se guarda en la nube (<code>mesas/${esc(S.settings.mesaId)}</code>) y aparece en cualquier dispositivo donde abras la Mesa. El cuadro de abajo es solo para usar otro proyecto.</p>
   <textarea id="fbCfg" rows="5" placeholder="Vacío = proyecto mesa-maxi (incluido)">${esc(S.settings.firebase)}</textarea>
@@ -884,6 +884,26 @@ async function fbInit(){if(FB.db)return;try{const cfg=parseFbCfg(S.settings.fire
 function saveFb(){S.settings.firebase=document.getElementById('fbCfg').value.trim();S.settings.mesaId=document.getElementById('fbId').value.trim()||'maxi-2027';localSet(KEY,JSON.stringify(S));fbInit().then(()=>cloudPull())}
 let pushT=null;function cloudPush(){if(!FB.db)return;clearTimeout(pushT);pushT=setTimeout(()=>FB.db.collection('mesas').doc(S.settings.mesaId).set({json:JSON.stringify(S),ts:S.ts||0}).then(()=>fbSet('ok','subida '+hhmm())).catch(e=>{console.warn(e);fbErr(e)}),800)}
 async function cloudPull(force){if(!FB.db)return;try{const d=await FB.db.collection('mesas').doc(S.settings.mesaId).get();if(d.exists){const r=d.data();if(force||(r.ts||0)>(S.ts||0)){const j=JSON.parse(r.json);const old=(j.v||0)<BASE.v;if(old&&S.ts&&!force){cloudPush();return}const keepFb=S.settings.firebase;S=adopt(j)||S;S.settings.firebase=keepFb;localSet(KEY,JSON.stringify(S));if(old)save();fbSet('ok','bajada '+hhmm());render()}else if((S.ts||0)>(r.ts||0))cloudPush();else fbSet('ok','al día '+hhmm())}else cloudPush()}catch(e){console.warn(e);fbErr(e)}}
+
+/* ---------- Niveles para los avisos automáticos ----------
+   Resumen chico (tenencias, media de 200 de cada papel, candidatos de las watchlists y trades abiertos)
+   que la Mesa deja en mesas/{id}_alertas. Lo lee la tarea diaria de Claude para avisar sin abrir la app. */
+let alertT=null;
+function alertDoc(){
+  const r=n=>n==null||isNaN(n)?null:+(+n).toPrecision(6);
+  const g={};holdings().forEach(h=>{const k=h.sym;if(!g[k])g[k]={s:h.sym,t:usTicker(h.sym),b:[],q:0,v:0,cost:0,ok:true};g[k].b.push(h.broker);g[k].q+=h.qty;g[k].v+=h.val;if(h.cost==null)g[k].ok=false;else g[k].cost+=h.cost});
+  const hold=Object.values(g).sort((a,b)=>b.v-a.v).map(x=>{const k=x.t?M.tech[x.t]:null;return{s:x.s,t:x.t,b:[...new Set(x.b)].join('+'),q:r(x.q),usd:Math.round(x.v),ppc:x.ok&&x.q?r(x.cost/x.q):null,sem:k?k.sem:'nd',ema:k?r(k.ema):null,sube:k&&k.slope!=null?k.slope>0:null,last:k?r(k.last):null}});
+  const own=new Set(hold.map(x=>x.t)),seen=new Set();
+  const watch=Object.values(S.watch).flat().filter(t=>!own.has(t)&&!seen.has(t)&&seen.add(t)).map(t=>({t,k:M.tech[t]}))
+    .filter(x=>x.k&&x.k.ema&&x.k.slope>0&&(x.k.rs63??-1)>0&&x.k.dist>-0.06&&(x.k.dist<0.02||x.k.gatillo))
+    .map(x=>({t:x.t,ema:r(x.k.ema),last:r(x.k.last),gatillo:!!x.k.gatillo}));
+  const trades=S.trading.trades.filter(t=>t.exit==null).map(t=>({s:t.sym,cur:t.cur,q:t.qty,entrada:t.entry,stop:t.stop,obj:t.target||null}));
+  return{d:today(),h:hhmm(),fx:r(ccl()),hold,watch,trades}
+}
+function alertPush(){
+  if(!FB.db||!M.status.hist)return;clearTimeout(alertT);
+  alertT=setTimeout(()=>{try{FB.db.collection('mesas').doc(S.settings.mesaId+'_alertas').set({json:JSON.stringify(alertDoc()),ts:Date.now()}).catch(e=>console.warn('alertas',e))}catch(e){console.warn('alertas',e)}},1500)
+}
 
 /* ---------- Arranque ---------- */
 async function refreshTech(){setStatus('calculando técnicos…');await loadTech();render();stamp()}
