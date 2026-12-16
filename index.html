@@ -701,9 +701,12 @@ async function seedOps(){
    Precios: cierres diarios en US$ de la acción en EEUU (data912). La señal se calcula con el cierre de un día
    y la operación se simula al cierre del día siguiente, con comisión. No envía órdenes. */
 let TVIEW=localGet('mesa27_tview')||'bolsillo';
-let SIM={sym:'NVDA',strat:'sma',a:20,b:50,c:14,yrs:3,cap:10000,fee:null,busy:false,err:'',res:null};
+let SIM={sym:'NVDA',strat:'sma',dir:'long',a:20,b:50,c:14,yrs:3,cap:10000,fee:null,busy:false,err:'',res:null};
 const SFULL={},SIMB={};let SIMBUSY=false;
 const SIM_NAME={sma:'Cruce de medias',rsi:'RSI',don:'Ruptura de canal'};
+const SIM_DIR={long:'Solo compra',short:'Solo venta en corto',ls:'Compra y venta en corto'};
+const SIM_DIRHELP={long:'',short:' En corto es al revés: entra con la señal contraria, gana cuando el precio baja y pierde cuando sube.',ls:' Con compra y corto nunca espera en efectivo por tendencia: compra con la señal de suba y se pone en corto con la señal de baja.'};
+function simDir(d){return SIM_DIR[d]?d:'long'}
 const SIM_DEF={sma:['Media rápida (días)',20,'Media lenta (días)',50],rsi:['Comprar si RSI menor a',30,'Vender si RSI mayor a',60],don:['Entrada: máximo de N días',20,'Salida: mínimo de M días',10]};
 const SIM_HELP={sma:'Compra cuando la media rápida supera a la lenta y vende cuando vuelve a quedar por debajo. Sigue tendencias: gana en subas largas y pierde en mercados laterales.',
   rsi:'Compra cuando el RSI cae por debajo del nivel de compra (el precio bajó fuerte) y vende cuando recupera el nivel de venta. Apuesta a rebotes.',
@@ -719,30 +722,43 @@ async function histFull(t){
 function simSma(c,n){const o=new Array(c.length).fill(null);let s=0;for(let i=0;i<c.length;i++){s+=c[i];if(i>=n)s-=c[i-n];if(i>=n-1)o[i]=s/n}return o}
 function simRsi(c,n){const o=new Array(c.length).fill(null);let g=0,l=0;for(let i=1;i<c.length;i++){const ch=c[i]-c[i-1],up=Math.max(ch,0),dn=Math.max(-ch,0);
   if(i<=n){g+=up;l+=dn;if(i===n){g/=n;l/=n;o[i]=l===0?100:100-100/(1+g/l)}}else{g=(g*(n-1)+up)/n;l=(l*(n-1)+dn)/n;o[i]=l===0?100:100-100/(1+g/l)}}return o}
-function simSignals(b,st,p){
-  const n=b.length,c=b.map(x=>x.close),w=new Array(n).fill(false);let inP=false;
-  if(st==='sma'){const f=simSma(c,p.a),s=simSma(c,p.b);for(let i=0;i<n;i++)w[i]=f[i]!=null&&s[i]!=null&&f[i]>s[i]}
-  else if(st==='rsi'){const r=simRsi(c,p.c);for(let i=0;i<n;i++){if(r[i]!=null){if(!inP&&r[i]<p.a)inP=true;else if(inP&&r[i]>p.b)inP=false}w[i]=inP}}
+function simSignals(b,st,p,side){
+  const n=b.length,c=b.map(x=>x.close),w=new Array(n).fill(false),SS=side==='S';let inP=false;
+  if(st==='sma'){const f=simSma(c,p.a),s=simSma(c,p.b);for(let i=0;i<n;i++)w[i]=f[i]!=null&&s[i]!=null&&(SS?f[i]<s[i]:f[i]>s[i])}
+  else if(st==='rsi'){const r=simRsi(c,p.c);for(let i=0;i<n;i++){if(r[i]!=null){
+    if(SS){if(!inP&&r[i]>p.b)inP=true;else if(inP&&r[i]<p.a)inP=false}
+    else{if(!inP&&r[i]<p.a)inP=true;else if(inP&&r[i]>p.b)inP=false}}w[i]=inP}}
   else{for(let i=0;i<n;i++){
-    if(i>=p.a&&!inP){let hi=-Infinity;for(let j=i-p.a;j<i;j++)hi=Math.max(hi,c[j]);if(c[i]>hi)inP=true}
-    else if(i>=p.b&&inP){let lo=Infinity;for(let j=i-p.b;j<i;j++)lo=Math.min(lo,c[j]);if(c[i]<lo)inP=false}
+    if(i>=p.a&&!inP){let hi=-Infinity,lo=Infinity;for(let j=i-p.a;j<i;j++){hi=Math.max(hi,c[j]);lo=Math.min(lo,c[j])}if(SS?c[i]<lo:c[i]>hi)inP=true}
+    else if(i>=p.b&&inP){let hi=-Infinity,lo=Infinity;for(let j=i-p.b;j<i;j++){hi=Math.max(hi,c[j]);lo=Math.min(lo,c[j])}if(SS?c[i]>hi:c[i]<lo)inP=false}
     w[i]=inP}}
   return w
 }
-function simRun(b,st,p,cap,fee,s){
-  s=s||0;const n=b.length,want=simSignals(b,st,p),eq=[],bh=[],tr=[];let cash=cap,sh=0,entry=null,fees=0,inD=0;
+/* Posición que pide la regla cada día: 1 comprado, -1 en corto, 0 en efectivo */
+function simWant(b,st,p,dir){
+  dir=simDir(dir);const L=dir!=='short'?simSignals(b,st,p,'L'):null,Sh=dir!=='long'?simSignals(b,st,p,'S'):null;
+  return b.map((_,i)=>L&&L[i]?1:Sh&&Sh[i]?-1:0)
+}
+function simRun(b,st,p,cap,fee,s,dir){
+  s=s||0;dir=simDir(dir);const n=b.length,want=simWant(b,st,p,dir),eq=[],bh=[],tr=[];let cash=cap,sh=0,e0=0,pos=0,entry=null,fees=0,inD=0,inS=0,liq=false;
   const bhSh=cap*(1-fee)/b[s].close;
   for(let i=s;i<n;i++){const px=b[i].close;
-    if(i>0){
-      if(want[i-1]&&sh===0){fees+=cash*fee;sh=cash*(1-fee)/px;entry={d:b[i].date,px,cost:cash};cash=0}
-      else if(!want[i-1]&&sh>0){const g=sh*px;fees+=g*fee;cash=g*(1-fee);tr.push({din:entry.d,dout:b[i].date,pin:entry.px,pout:px,ret:cash/entry.cost-1,open:false});sh=0;entry=null}}
-    if(sh>0)inD++;eq.push(cash+sh*px);bh.push(bhSh*px)}
-  const m=eq.length-1;if(entry)tr.push({din:entry.d,dout:null,pin:entry.px,pout:b[n-1].close,ret:eq[m]/entry.cost-1,open:true});
+    if(i>0&&want[i-1]!==pos){
+      if(pos===1){const g=sh*px;fees+=g*fee;cash=g*(1-fee);tr.push({side:1,din:entry.d,dout:b[i].date,pin:entry.px,pout:px,ret:cash/entry.cost-1,open:false})}
+      else if(pos===-1){const g=sh*px;fees+=g*fee;cash=Math.max(0,e0+sh*(entry.px-px)-g*fee);tr.push({side:-1,din:entry.d,dout:b[i].date,pin:entry.px,pout:px,ret:cash/entry.cost-1,open:false})}
+      pos=0;sh=0;e0=0;entry=null;
+      const d=want[i-1];
+      if(d!==0&&cash>0){fees+=cash*fee;e0=cash*(1-fee);sh=e0/px;entry={d:b[i].date,px,cost:cash};cash=0;pos=d}}
+    /* corto sin apalancamiento: si el precio se duplica contra la entrada, se pierde todo el capital */
+    let v=pos===1?sh*px:pos===-1?e0+sh*(entry.px-px):cash;
+    if(pos===-1&&v<=0){tr.push({side:-1,din:entry.d,dout:b[i].date,pin:entry.px,pout:px,ret:-1,open:false,liq:true});pos=0;sh=0;e0=0;entry=null;cash=0;v=0;liq=true}
+    if(pos!==0)inD++;if(pos===-1)inS++;eq.push(v);bh.push(bhSh*px)}
+  const m=eq.length-1;if(entry)tr.push({side:pos,din:entry.d,dout:null,pin:entry.px,pout:b[n-1].close,ret:eq[m]/entry.cost-1,open:true});
   const yrs=Math.max((Date.parse(b[n-1].date)-Date.parse(b[s].date))/31557600000,1/365.25);
-  const dd=a=>{let pk=a[0],x=0;for(const v of a){if(v>pk)pk=v;x=Math.min(x,v/pk-1)}return x};
+  const dd=a=>{let pk=a[0],x=0;for(const v of a){if(v>pk)pk=v;x=Math.min(x,pk>0?v/pk-1:0)}return x};
   const closed=tr.filter(t=>!t.open);
   return{eq,bh,tr,yrs,cap,final:eq[m],bhFinal:bh[m],cagr:Math.pow(eq[m]/cap,1/yrs)-1,bhCagr:Math.pow(bh[m]/cap,1/yrs)-1,dd:dd(eq),bhDd:dd(bh),
-    closed:closed.length,wins:closed.filter(t=>t.ret>0).length,fees,exp:inD/(m+1),holding:sh>0,next:want[n-1],d0:b[s].date,d1:b[n-1].date}
+    closed:closed.length,wins:closed.filter(t=>t.ret>0).length,fees,exp:inD/(m+1),expS:inS/(m+1),holding:pos!==0,pos,next:liq?0:want[n-1],liq,dir,d0:b[s].date,d1:b[n-1].date}
 }
 function simParams(){
   const s=SIM.strat;let a=+SIM.a,b=+SIM.b,c=Math.round(+SIM.c)||14;
@@ -751,7 +767,8 @@ function simParams(){
   return{a,b,c:Math.min(100,Math.max(2,c))}
 }
 function simFee(){return SIM.fee==null||SIM.fee===''?+S.trading.fee||0:Math.min(5,Math.max(0,+SIM.fee||0))}
-function simName(st,p){return SIM_NAME[st]+' '+(st==='rsi'?p.c+' ('+p.a+'/'+p.b+')':p.a+'/'+p.b)}
+function simName(st,p,dir){dir=simDir(dir);return SIM_NAME[st]+' '+(st==='rsi'?p.c+' ('+p.a+'/'+p.b+')':p.a+'/'+p.b)+(dir==='short'?' · en corto':dir==='ls'?' · compra y corto':'')}
+function simAct(pos,next){return pos===0?(next===1?'comprar':next===-1?'vender en corto':'esperar en efectivo'):pos===1?(next===1?'mantener':next===-1?'vender y ponerse en corto':'vender'):(next===-1?'mantener el corto':next===1?'cerrar el corto y comprar':'cerrar el corto')}
 function simStrat(v){if(!SIM_DEF[v])return;SIM.strat=v;SIM.a=SIM_DEF[v][1];SIM.b=SIM_DEF[v][3];SIM.res=null;render()}
 async function simGo(){
   const sym=String(SIM.sym||'').trim().toUpperCase();
@@ -763,7 +780,7 @@ async function simGo(){
     const from=d.toISOString().slice(0,10),bars=full.filter(x=>x.date>=from);
     if(bars.length<60)throw new Error('pocos datos');
     const p=simParams(),cap=Math.max(100,+SIM.cap||10000),fee=simFee()/100;
-    SIM.res={...simRun(bars,SIM.strat,p,cap,fee,0),sym,t,strat:SIM.strat,p,fee};
+    SIM.res={...simRun(bars,SIM.strat,p,cap,fee,0,SIM.dir),sym,t,strat:SIM.strat,p,fee};
   }catch(e){SIM.err='No pude traer el historial de '+t+'. Probá de nuevo o con otro ticker.';SIM.res=null}
   SIM.busy=false;render()
 }
@@ -778,8 +795,8 @@ function simChart(r){
 function simFollow(){
   const r=SIM.res;if(!r){alert('Primero corré una simulación.');return}
   S.sim=S.sim||{bots:[]};S.sim.bots=S.sim.bots||[];
-  if(S.sim.bots.some(b=>b.t===r.t&&b.strat===r.strat&&b.p.a===r.p.a&&b.p.b===r.p.b&&b.p.c===r.p.c)){alert('Ya estás siguiendo esa estrategia en '+r.sym+'.');return}
-  S.sim.bots.push({id:'b'+Date.now().toString(36),sym:r.sym,t:r.t,strat:r.strat,p:{...r.p},cap:r.cap,fee:r.fee,start:today()});save();render()
+  if(S.sim.bots.some(b=>b.t===r.t&&b.strat===r.strat&&simDir(b.dir)===r.dir&&b.p.a===r.p.a&&b.p.b===r.p.b&&b.p.c===r.p.c)){alert('Ya estás siguiendo esa estrategia en '+r.sym+'.');return}
+  S.sim.bots.push({id:'b'+Date.now().toString(36),sym:r.sym,t:r.t,strat:r.strat,dir:r.dir,p:{...r.p},cap:r.cap,fee:r.fee,start:today()});save();render()
 }
 function simDel(id){if(!confirm('¿Dejar de seguir esta estrategia? Se borra su historial simulado.'))return;S.sim.bots=S.sim.bots.filter(b=>b.id!==id);delete SIMB[id];save();render()}
 async function simBots(){
@@ -789,20 +806,20 @@ async function simBots(){
       if(!SIM_NAME[b.strat]||!/^[A-Z0-9.]{1,8}$/.test(String(b.t||''))||!/^\d{4}-\d{2}-\d{2}$/.test(String(b.start||'')))throw new Error('mal');
       const full=await histFull(b.t);let s=-1;for(let i=0;i<full.length;i++)if(full[i].date>b.start){s=i;break}
       const from=Math.max(0,(s<0?full.length:s)-520),bars=full.slice(from),s2=s<0?-1:s-from,last=bars[bars.length-1].date;
-      if(s2<1){const w=simSignals(bars,b.strat,b.p);SIMB[b.id]={d:today(),wait:true,next:w[w.length-1],last}}
-      else SIMB[b.id]={d:today(),r:simRun(bars,b.strat,b.p,+b.cap||10000,+b.fee||0,s2),last,days:bars.length-s2}
+      if(s2<1){const w=simWant(bars,b.strat,b.p,b.dir);SIMB[b.id]={d:today(),wait:true,next:w[w.length-1],last}}
+      else SIMB[b.id]={d:today(),r:simRun(bars,b.strat,b.p,+b.cap||10000,+b.fee||0,s2,b.dir),last,days:bars.length-s2}
     }catch(e){SIMB[b.id]={d:today(),err:'No pude traer los precios de '+String(b.t||'')+'.'}}
   }
   SIMBUSY=false;if(TAB==='trading'&&TVIEW==='sim'&&!document.querySelector('input:focus,select:focus,textarea:focus'))render()
 }
 function simBotRow(b){
-  const x=SIMB[b.id],nm=`<b>${esc(b.sym)}</b> · ${esc(simName(b.strat,b.p||{}))}`;let tag,act,body='';
+  const x=SIMB[b.id],nm=`<b>${esc(b.sym)}</b> · ${esc(simName(b.strat,b.p||{},b.dir))}`;let tag,act,body='';
   const fd=d=>d.slice(8,10)+'/'+d.slice(5,7);
   if(!x){tag='<span class="tag">cargando</span>';act='Leyendo precios…'}
   else if(x.err){tag='<span class="tag warn">sin datos</span>';act=esc(x.err)}
-  else if(x.wait){tag='<span class="tag">empieza en la próxima rueda</span>';act='Próxima rueda: '+(x.next?'comprar':'esperar en efectivo');body=`<div class="s mut">Capital simulado ${usd(b.cap)} · señal con el cierre del ${fd(x.last)}</div>`}
-  else{const r=x.r,ret=r.final/r.cap-1;tag=`<span class="tag ${r.holding?'hot':''}">${r.holding?'invertido':'en efectivo'}</span>`;
-    act='Próxima rueda: '+(r.next&&!r.holding?'comprar':!r.next&&r.holding?'vender':r.holding?'mantener':'esperar en efectivo');
+  else if(x.wait){tag='<span class="tag">empieza en la próxima rueda</span>';act='Próxima rueda: '+simAct(0,x.next);body=`<div class="s mut">Capital simulado ${usd(b.cap)} · señal con el cierre del ${fd(x.last)}</div>`}
+  else{const r=x.r,ret=r.final/r.cap-1;tag=`<span class="tag ${r.holding?'hot':''}">${r.liq?'capital perdido':r.pos===1?'invertido':r.pos===-1?'en corto':'en efectivo'}</span>`;
+    act=r.liq?'El corto se fue en contra hasta consumir todo el capital simulado.':'Próxima rueda: '+simAct(r.pos,r.next);
     body=`<div class="s">Capital simulado <b class="${cls(ret)}">${usd(r.final)} (${pct(ret)})</b> · comprar y mantener ${pct(r.bhFinal/r.cap-1)}</div><div class="s mut">${x.days} rueda${x.days===1?'':'s'} desde el ${fd(b.start)} · ${r.tr.length} operaci${r.tr.length===1?'ón':'ones'} · señal con el cierre del ${fd(x.last)}</div>`}
   return`<div class="rc"><div class="rh"><div>${nm}${tag}</div><button class="btn sec sm" onclick="simDel('${esc(b.id)}')">×</button></div><div class="s"><b>${act}</b></div>${body}</div>`
 }
@@ -815,31 +832,33 @@ function rSim(){
   <div class="f"><div><label>Ticker</label><input list="simL" value="${esc(SIM.sym)}" placeholder="NVDA" autocapitalize="characters" onchange="SIM.sym=this.value;SIM.res=null"><datalist id="simL">${syms.map(s=>`<option value="${esc(s)}">`).join('')}</datalist></div>
   <div><label>Historia</label><select onchange="SIM.yrs=+this.value;SIM.res=null">${[1,3,5,10].map(y=>`<option value="${y}"${+SIM.yrs===y?' selected':''}>${y} año${y>1?'s':''}</option>`).join('')}</select></div>
   <div><label>Regla</label><select onchange="simStrat(this.value)">${Object.keys(SIM_NAME).map(k=>`<option value="${k}"${SIM.strat===k?' selected':''}>${SIM_NAME[k]}</option>`).join('')}</select></div>
+  <div><label>Dirección</label><select onchange="SIM.dir=simDir(this.value);SIM.res=null;render()">${Object.keys(SIM_DIR).map(k=>`<option value="${k}"${simDir(SIM.dir)===k?' selected':''}>${SIM_DIR[k]}</option>`).join('')}</select></div>
   <div><label>${d[0]}</label><input type="number" step="1" value="${esc(SIM.a)}" onchange="SIM.a=this.value;SIM.res=null"></div>
   <div><label>${d[2]}</label><input type="number" step="1" value="${esc(SIM.b)}" onchange="SIM.b=this.value;SIM.res=null"></div>
   ${SIM.strat==='rsi'?`<div><label>Período del RSI</label><input type="number" step="1" value="${esc(SIM.c)}" onchange="SIM.c=this.value;SIM.res=null"></div>`:''}
   <div><label>Capital US$</label><input type="number" step="100" value="${esc(SIM.cap)}" onchange="SIM.cap=this.value;SIM.res=null"></div>
   <div><label>Comisión % por punta</label><input type="number" step="0.05" value="${esc(simFee())}" onchange="SIM.fee=this.value;SIM.res=null"></div></div>
-  <p class="help">${SIM_HELP[SIM.strat]}</p>
+  <p class="help">${SIM_HELP[SIM.strat]}${SIM_DIRHELP[simDir(SIM.dir)]}</p>
   <button class="btn" style="margin-top:8px" onclick="simGo()"${SIM.busy?' disabled':''}>${SIM.busy?'Simulando…':'Simular'}</button>
   ${SIM.err?`<div class="al r" style="margin-top:10px">${esc(SIM.err)}</div>`:''}</div>`;
   if(r){const diff=r.final-r.bhFinal,need=Math.pow(10,1/2)-1;
-    out+=`<div class="card"><h2>${esc(r.sym)} · ${esc(simName(r.strat,r.p))} <small>${r.d0} a ${r.d1}</small></h2>
+    out+=`<div class="card"><h2>${esc(r.sym)} · ${esc(simName(r.strat,r.p,r.dir))} <small>${r.d0} a ${r.d1}</small></h2>
     <div class="al ${diff>0?'g':'r'}">${diff>0?'Le ganó a':'Rindió menos que'} comprar y mantener por <b>${usd(Math.abs(diff))}</b> (${usd(r.final)} contra ${usd(r.bhFinal)}).</div>
     <div class="grid"><div class="kpi"><div class="l">Capital final</div><div class="v ${cls(r.final-r.cap)}">${usd(r.final)}</div><div class="xs mut">${pct(r.final/r.cap-1)} en ${num(r.yrs,1)} años</div></div>
     <div class="kpi"><div class="l">Rendimiento anual</div><div class="v ${cls(r.cagr)}">${pct(r.cagr)}</div><div class="xs mut">comprar y mantener ${pct(r.bhCagr)}</div></div>
     <div class="kpi"><div class="l">Peor caída</div><div class="v r">${pct(r.dd)}</div><div class="xs mut">comprar y mantener ${pct(r.bhDd)}</div></div>
     <div class="kpi"><div class="l">Operaciones</div><div class="v">${r.tr.length}</div><div class="xs mut">${r.closed?num(r.wins/r.closed*100,0)+'% ganadoras':'ninguna cerrada'}</div></div>
-    <div class="kpi"><div class="l">Tiempo invertido</div><div class="v">${num(r.exp*100,0)}%</div><div class="xs mut">comisiones ${usd(r.fees)}</div></div></div>
+    <div class="kpi"><div class="l">Tiempo en el mercado</div><div class="v">${num(r.exp*100,0)}%</div><div class="xs mut">${r.dir!=='long'?num(r.expS*100,0)+'% en corto · ':''}comisiones ${usd(r.fees)}</div></div></div>
+    ${r.liq?'<div class="al r" style="margin-top:10px">Un corto se fue en contra hasta consumir todo el capital: el precio se duplicó contra la entrada. En la vida real el broker te cierra antes.</div>':''}
     <div style="margin-top:10px">${simChart(r)}</div>
     <p class="help">Para multiplicar el capital por 10 en 2 años hace falta ${pct(need,0)} anual. Esta regla rindió ${pct(r.cagr)} anual en este período. Si ves un número enorme, desconfiá: suele ser un período excepcional o parámetros ajustados hasta que el gráfico se vea bien.</p>
     <button class="btn" style="margin-top:8px" onclick="simFollow()">Seguir con plata simulada desde hoy</button>
-    ${r.tr.length?`<details><summary>Ver las ${r.tr.length} operaciones</summary><div class="tw" style="margin-top:8px"><table><tr><th>Entrada</th><th>Salida</th><th>Compra</th><th>Venta</th><th>Resultado</th></tr>${r.tr.slice().reverse().map(t=>`<tr><td>${t.din}</td><td>${t.open?'abierta':t.dout}</td><td>${num(t.pin,2)}</td><td>${num(t.pout,2)}</td><td class="${cls(t.ret)}">${pct(t.ret)}</td></tr>`).join('')}</table></div></details>`:'<p class="help">La regla no generó ninguna operación en este período.</p>'}
+    ${r.tr.length?`<details><summary>Ver las ${r.tr.length} operaciones</summary><div class="tw" style="margin-top:8px"><table><tr><th>Tipo</th><th>Entrada</th><th>Salida</th><th>Precio entrada</th><th>Precio salida</th><th>Resultado</th></tr>${r.tr.slice().reverse().map(t=>`<tr><td>${t.side===-1?'Corto':'Compra'}</td><td>${t.din}</td><td>${t.open?'abierta':t.dout}</td><td>${num(t.pin,2)}</td><td>${num(t.pout,2)}</td><td class="${cls(t.ret)}">${pct(t.ret)}</td></tr>`).join('')}</table></div></details>`:'<p class="help">La regla no generó ninguna operación en este período.</p>'}
     </div>`}
   out+=`<div class="card"><h2>Estrategias en seguimiento <small>${bots.length}</small></h2>
   ${bots.length?bots.map(simBotRow).join(''):'<div class="mut s">Todavía no seguís ninguna. Corré una simulación y tocá "Seguir con plata simulada desde hoy".</div>'}
   <p class="help">Cada estrategia arranca en efectivo el día que la empezás a seguir y se recalcula sola con los precios nuevos. La señal sale del cierre de un día y la operación se simula al cierre del siguiente. El historial de precios llega con uno o dos días de demora.</p></div>
-  <div class="card"><h2>Límites del simulador</h2><div class="s">Usa un precio por día, así que no sirve para scalping ni operaciones dentro del día. Compra con todo el capital, sin apalancamiento ni ventas en corto. Mide la acción en dólares en EEUU: el CEDEAR en pesos además se mueve con el dólar. Que una regla haya funcionado no garantiza que siga funcionando.</div></div>`;
+  <div class="card"><h2>Límites del simulador</h2><div class="s">Usa un precio por día, así que no sirve para scalping ni operaciones dentro del día. Opera con todo el capital y sin apalancamiento. La venta en corto es uno a uno: no cuenta el costo de alquilar el papel ni los dividendos, que en la vida real restan, y un corto puede perder más de lo que una compra puede perder. Sirve para practicar la lógica: en IOL no se pueden vender CEDEARs en corto. Mide la acción en dólares en EEUU: el CEDEAR en pesos además se mueve con el dólar. Que una regla haya funcionado no garantiza que siga funcionando.</div></div>`;
   return out
 }
 
