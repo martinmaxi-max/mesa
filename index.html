@@ -701,16 +701,33 @@ async function seedOps(){
    Precios: cierres diarios en US$ de la acción en EEUU (data912). La señal se calcula con el cierre de un día
    y la operación se simula al cierre del día siguiente, con comisión. No envía órdenes. */
 let TVIEW=localGet('mesa27_tview')||'bolsillo';
-let SIM={sym:'NVDA',strat:'sma',dir:'long',a:20,b:50,c:14,yrs:3,cap:10000,fee:null,busy:false,err:'',res:null};
+let SIM={sym:'NVDA',strat:'sma',dir:'long',a:20,b:50,c:14,s2:'',a2:30,b2:60,c2:14,yrs:3,cap:10000,fee:null,busy:false,err:'',res:null};
 const SFULL={},SIMB={};let SIMBUSY=false;
-const SIM_NAME={sma:'Cruce de medias',rsi:'RSI',don:'Ruptura de canal'};
+const SIM_NAME={sma:'Cruce de medias',rsi:'RSI',don:'Ruptura de canal',macd:'MACD',bol:'Bandas de Bollinger'};
 const SIM_DIR={long:'Solo compra',short:'Solo venta en corto',ls:'Compra y venta en corto'};
 const SIM_DIRHELP={long:'',short:' En corto es al revés: entra con la señal contraria, gana cuando el precio baja y pierde cuando sube.',ls:' Con compra y corto nunca espera en efectivo por tendencia: compra con la señal de suba y se pone en corto con la señal de baja.'};
 function simDir(d){return SIM_DIR[d]?d:'long'}
-const SIM_DEF={sma:['Media rápida (días)',20,'Media lenta (días)',50],rsi:['Comprar si RSI menor a',30,'Vender si RSI mayor a',60],don:['Entrada: máximo de N días',20,'Salida: mínimo de M días',10]};
+const SIM_DEF={sma:['Media rápida (días)',20,'Media lenta (días)',50],rsi:['Comprar si RSI menor a',30,'Vender si RSI mayor a',60,'Período del RSI',14],don:['Entrada: máximo de N días',20,'Salida: mínimo de M días',10],macd:['Media rápida (días)',12,'Media lenta (días)',26,'Señal (días)',9],bol:['Media (días)',20,'Ancho de las bandas (desvíos)',2]};
 const SIM_HELP={sma:'Compra cuando la media rápida supera a la lenta y vende cuando vuelve a quedar por debajo. Sigue tendencias: gana en subas largas y pierde en mercados laterales.',
   rsi:'Compra cuando el RSI cae por debajo del nivel de compra (el precio bajó fuerte) y vende cuando recupera el nivel de venta. Apuesta a rebotes.',
-  don:'Compra cuando el cierre supera el máximo de los últimos N días y vende cuando perfora el mínimo de los últimos M días.'};
+  don:'Compra cuando el cierre supera el máximo de los últimos N días y vende cuando perfora el mínimo de los últimos M días.',
+  macd:'Resta la media lenta a la rápida (eso es el MACD) y lo compara con su propio promedio (la señal). Compra cuando el MACD pasa por arriba de la señal y vende cuando vuelve a quedar por debajo. Avisa antes que el cruce de medias, pero da más falsas alarmas.',
+  bol:'Arma una banda arriba y otra abajo de la media, más anchas cuando el precio se mueve mucho. Compra cuando el cierre cae por debajo de la banda inferior y vende cuando vuelve a la media. Apuesta a que el precio regresa al promedio.'};
+/* Cada indicador explicado en criollo, con fútbol */
+const SIM_FUT={sma:'Es mirar la racha. La media rápida es cómo viene el equipo en los últimos partidos y la lenta, en una tanda más larga. Si la racha corta supera a la larga, el equipo levantó: compra. Si queda abajo, se cayó: vende. Llega tarde a la fiesta, pero no se come las malas largas.',
+  rsi:'Es el tanque de nafta del equipo, de 0 a 100. Abajo de 30 viene de perder seguido y capaz ya toca el rebote: compra. Arriba de 70 viene de ganar todo y está pasado de rosca: vende. Ojo: un equipo en caída libre puede seguir perdiendo aunque el tanque marque vacío.',
+  don:'Es romper una marca. Si el precio supera el máximo de los últimos N días, es como ganar en una cancha donde hace rato no ganabas: algo cambió, compra. Si perfora el mínimo de los últimos M días, se cortó la racha: vende.',
+  macd:'Es el cambio de ritmo. No mira si el equipo gana, mira si está acelerando o levantando el pie. Cuando el MACD pasa por arriba de su señal, el equipo metió el cambio: compra. Cuando queda por debajo, aflojó: vende. Ve la jugada antes que el cruce de medias, pero también compra más amagues.',
+  bol:'Son las líneas de la cancha. La media es el círculo central y las bandas son los laterales, que se abren cuando el partido está picado y se achican cuando está tranquilo. Si el precio se va por la banda de abajo, la pelota salió: lo normal es que vuelva al medio, compra. Vende cuando vuelve al círculo central.',
+  combo:'Combinar dos reglas es pedir el VAR: solo entra si las dos dicen lo mismo, y sale apenas una de las dos se baja. Menos operaciones y menos falsas alarmas, pero también te perdés jugadas.'};
+const SIM_GLOS=[['Comprar y mantener','Es el hincha que saca el abono y va a todos los partidos, gane o pierda. Es la vara: si tu regla no le gana a eso, tanto trabajo no valió la pena.'],
+  ['Capital final','El resultado del campeonato: en cuánta plata se convirtió lo que pusiste.'],
+  ['Rendimiento anual','El promedio de puntos por temporada. Sirve para comparar pruebas de distinta cantidad de años.'],
+  ['Peor caída','La peor racha: cuánto llegaste a perder desde tu mejor momento. No mide cuánto ganás, mide cuánto vas a sufrir en el camino.'],
+  ['Operaciones y % ganadoras','Partidos jugados y cuántos ganaste. Se puede ganar pocos y salir campeón si los que ganás son goleadas, o ganar muchos por poco y que una sola goleada en contra te deje afuera.'],
+  ['Tiempo en el mercado','Los minutos en cancha. El resto del tiempo la plata estuvo en el banco, sin riesgo y sin ganar.'],
+  ['Comisión por punta','La entrada: la pagás cada vez que comprás y cada vez que vendés. Una regla que opera mucho deja mucha plata en la boletería.'],
+  ['Solo compra o en corto','Solo compra es hinchar por tu equipo: ganás si sube. En corto es apostar a que pierde: ganás si baja.']];
 async function histFull(t){
   if(SFULL[t]&&SFULL[t].d===today())return SFULL[t].b;
   const j=await getJ(D912+'/historical/usa_stocks/'+encodeURIComponent(t),20000);
@@ -722,12 +739,19 @@ async function histFull(t){
 function simSma(c,n){const o=new Array(c.length).fill(null);let s=0;for(let i=0;i<c.length;i++){s+=c[i];if(i>=n)s-=c[i-n];if(i>=n-1)o[i]=s/n}return o}
 function simRsi(c,n){const o=new Array(c.length).fill(null);let g=0,l=0;for(let i=1;i<c.length;i++){const ch=c[i]-c[i-1],up=Math.max(ch,0),dn=Math.max(-ch,0);
   if(i<=n){g+=up;l+=dn;if(i===n){g/=n;l/=n;o[i]=l===0?100:100-100/(1+g/l)}}else{g=(g*(n-1)+up)/n;l=(l*(n-1)+dn)/n;o[i]=l===0?100:100-100/(1+g/l)}}return o}
+function simEma(c,n){const o=new Array(c.length).fill(null),k=2/(n+1);let s=0,q=0,e=null;for(let i=0;i<c.length;i++){if(c[i]==null)continue;if(q<n){s+=c[i];q++;if(q===n){e=s/n;o[i]=e}}else{e=c[i]*k+e*(1-k);o[i]=e}}return o}
+function simMacd(c,a,b,g){const f=simEma(c,a),s=simEma(c,b),m=c.map((_,i)=>f[i]!=null&&s[i]!=null?f[i]-s[i]:null);return{m,sig:simEma(m,g)}}
+function simBol(c,n,k){const m=simSma(c,n),lo=new Array(c.length).fill(null),hi=new Array(c.length).fill(null);for(let i=n-1;i<c.length;i++){let v=0;for(let j=i-n+1;j<=i;j++)v+=(c[j]-m[i])*(c[j]-m[i]);const sd=Math.sqrt(v/n);lo[i]=m[i]-k*sd;hi[i]=m[i]+k*sd}return{m,lo,hi}}
 function simSignals(b,st,p,side){
   const n=b.length,c=b.map(x=>x.close),w=new Array(n).fill(false),SS=side==='S';let inP=false;
   if(st==='sma'){const f=simSma(c,p.a),s=simSma(c,p.b);for(let i=0;i<n;i++)w[i]=f[i]!=null&&s[i]!=null&&(SS?f[i]<s[i]:f[i]>s[i])}
   else if(st==='rsi'){const r=simRsi(c,p.c);for(let i=0;i<n;i++){if(r[i]!=null){
     if(SS){if(!inP&&r[i]>p.b)inP=true;else if(inP&&r[i]<p.a)inP=false}
     else{if(!inP&&r[i]<p.a)inP=true;else if(inP&&r[i]>p.b)inP=false}}w[i]=inP}}
+  else if(st==='macd'){const x=simMacd(c,p.a,p.b,p.c);for(let i=0;i<n;i++)w[i]=x.m[i]!=null&&x.sig[i]!=null&&(SS?x.m[i]<x.sig[i]:x.m[i]>x.sig[i])}
+  else if(st==='bol'){const x=simBol(c,p.a,p.b);for(let i=0;i<n;i++){if(x.m[i]!=null){
+    if(SS){if(!inP&&c[i]>x.hi[i])inP=true;else if(inP&&c[i]<=x.m[i])inP=false}
+    else{if(!inP&&c[i]<x.lo[i])inP=true;else if(inP&&c[i]>=x.m[i])inP=false}}w[i]=inP}}
   else{for(let i=0;i<n;i++){
     if(i>=p.a&&!inP){let hi=-Infinity,lo=Infinity;for(let j=i-p.a;j<i;j++){hi=Math.max(hi,c[j]);lo=Math.min(lo,c[j])}if(SS?c[i]<lo:c[i]>hi)inP=true}
     else if(i>=p.b&&inP){let hi=-Infinity,lo=Infinity;for(let j=i-p.b;j<i;j++){hi=Math.max(hi,c[j]);lo=Math.min(lo,c[j])}if(SS?c[i]>hi:c[i]<lo)inP=false}
@@ -735,12 +759,13 @@ function simSignals(b,st,p,side){
   return w
 }
 /* Posición que pide la regla cada día: 1 comprado, -1 en corto, 0 en efectivo */
-function simWant(b,st,p,dir){
-  dir=simDir(dir);const L=dir!=='short'?simSignals(b,st,p,'L'):null,Sh=dir!=='long'?simSignals(b,st,p,'S'):null;
+function simWant(b,st,p,dir,st2,p2){
+  dir=simDir(dir);const two=!!(st2&&SIM_NAME[st2]&&p2),sg=side=>{const x=simSignals(b,st,p,side);if(!two)return x;const y=simSignals(b,st2,p2,side);return x.map((v,i)=>v&&y[i])};
+  const L=dir!=='short'?sg('L'):null,Sh=dir!=='long'?sg('S'):null;
   return b.map((_,i)=>L&&L[i]?1:Sh&&Sh[i]?-1:0)
 }
-function simRun(b,st,p,cap,fee,s,dir){
-  s=s||0;dir=simDir(dir);const n=b.length,want=simWant(b,st,p,dir),eq=[],bh=[],tr=[];let cash=cap,sh=0,e0=0,pos=0,entry=null,fees=0,inD=0,inS=0,liq=false;
+function simRun(b,st,p,cap,fee,s,dir,st2,p2){
+  s=s||0;dir=simDir(dir);const n=b.length,want=simWant(b,st,p,dir,st2,p2),eq=[],bh=[],tr=[];let cash=cap,sh=0,e0=0,pos=0,entry=null,fees=0,inD=0,inS=0,liq=false;
   const bhSh=cap*(1-fee)/b[s].close;
   for(let i=s;i<n;i++){const px=b[i].close;
     if(i>0&&want[i-1]!==pos){
@@ -760,16 +785,22 @@ function simRun(b,st,p,cap,fee,s,dir){
   return{eq,bh,tr,yrs,cap,final:eq[m],bhFinal:bh[m],cagr:Math.pow(eq[m]/cap,1/yrs)-1,bhCagr:Math.pow(bh[m]/cap,1/yrs)-1,dd:dd(eq),bhDd:dd(bh),
     closed:closed.length,wins:closed.filter(t=>t.ret>0).length,fees,exp:inD/(m+1),expS:inS/(m+1),holding:pos!==0,pos,next:liq?0:want[n-1],liq,dir,d0:b[s].date,d1:b[n-1].date}
 }
-function simParams(){
-  const s=SIM.strat;let a=+SIM.a,b=+SIM.b,c=Math.round(+SIM.c)||14;
+function simClamp(s,a,b,c){
+  const d=SIM_DEF[s];a=+a;b=+b;c=Math.round(+c)||d[5]||14;
   if(s==='rsi'){a=Math.min(99,Math.max(1,a||30));b=Math.min(99,Math.max(1,b||60))}
-  else{a=Math.min(400,Math.max(2,Math.round(a)||20));b=Math.min(400,Math.max(2,Math.round(b)||50));if(s==='sma'&&a>=b)b=a+1}
+  else if(s==='bol'){a=Math.min(400,Math.max(5,Math.round(a)||20));b=Math.min(4,Math.max(0.5,Math.round((b||2)*10)/10))}
+  else{a=Math.min(400,Math.max(2,Math.round(a)||d[1]));b=Math.min(400,Math.max(2,Math.round(b)||d[3]));if((s==='sma'||s==='macd')&&a>=b)b=a+1}
   return{a,b,c:Math.min(100,Math.max(2,c))}
 }
+function simParams(){return simClamp(SIM.strat,SIM.a,SIM.b,SIM.c)}
+function simS2(){return SIM.s2&&SIM_DEF[SIM.s2]&&SIM.s2!==SIM.strat?SIM.s2:''}
+function simParams2(){const s=simS2();return s?simClamp(s,SIM.a2,SIM.b2,SIM.c2):null}
+function simOne(st,p){return SIM_NAME[st]+' '+(st==='rsi'?p.c+' ('+p.a+'/'+p.b+')':st==='macd'?p.a+'/'+p.b+'/'+p.c:st==='bol'?p.a+' ('+p.b+')':p.a+'/'+p.b)}
 function simFee(){return SIM.fee==null||SIM.fee===''?+S.trading.fee||0:Math.min(5,Math.max(0,+SIM.fee||0))}
-function simName(st,p,dir){dir=simDir(dir);return SIM_NAME[st]+' '+(st==='rsi'?p.c+' ('+p.a+'/'+p.b+')':p.a+'/'+p.b)+(dir==='short'?' · en corto':dir==='ls'?' · compra y corto':'')}
+function simName(st,p,dir,st2,p2){dir=simDir(dir);return simOne(st,p)+(st2&&SIM_NAME[st2]&&p2?' + '+simOne(st2,p2):'')+(dir==='short'?' · en corto':dir==='ls'?' · compra y corto':'')}
 function simAct(pos,next){return pos===0?(next===1?'comprar':next===-1?'vender en corto':'esperar en efectivo'):pos===1?(next===1?'mantener':next===-1?'vender y ponerse en corto':'vender'):(next===-1?'mantener el corto':next===1?'cerrar el corto y comprar':'cerrar el corto')}
-function simStrat(v){if(!SIM_DEF[v])return;SIM.strat=v;SIM.a=SIM_DEF[v][1];SIM.b=SIM_DEF[v][3];SIM.res=null;render()}
+function simStrat(v){if(!SIM_DEF[v])return;SIM.strat=v;SIM.a=SIM_DEF[v][1];SIM.b=SIM_DEF[v][3];SIM.c=SIM_DEF[v][5]||14;if(SIM.s2===v)SIM.s2='';SIM.res=null;render()}
+function simStrat2(v){SIM.s2=SIM_DEF[v]&&v!==SIM.strat?v:'';if(SIM.s2){SIM.a2=SIM_DEF[v][1];SIM.b2=SIM_DEF[v][3];SIM.c2=SIM_DEF[v][5]||14}SIM.res=null;render()}
 async function simGo(){
   const sym=String(SIM.sym||'').trim().toUpperCase();
   if(!/^[A-Z0-9.]{1,8}$/.test(sym)){SIM.err='Escribí un ticker, por ejemplo NVDA.';SIM.res=null;render();return}
@@ -779,8 +810,8 @@ async function simGo(){
     const full=await histFull(t),d=new Date();d.setFullYear(d.getFullYear()-(+SIM.yrs||3));
     const from=d.toISOString().slice(0,10),bars=full.filter(x=>x.date>=from);
     if(bars.length<60)throw new Error('pocos datos');
-    const p=simParams(),cap=Math.max(100,+SIM.cap||10000),fee=simFee()/100;
-    SIM.res={...simRun(bars,SIM.strat,p,cap,fee,0,SIM.dir),sym,t,strat:SIM.strat,p,fee};
+    const p=simParams(),s2=simS2(),p2=simParams2(),cap=Math.max(100,+SIM.cap||10000),fee=simFee()/100;
+    SIM.res={...simRun(bars,SIM.strat,p,cap,fee,0,SIM.dir,s2,p2),sym,t,strat:SIM.strat,p,strat2:s2,p2,fee};
   }catch(e){SIM.err='No pude traer el historial de '+t+'. Probá de nuevo o con otro ticker.';SIM.res=null}
   SIM.busy=false;render()
 }
@@ -795,25 +826,27 @@ function simChart(r){
 function simFollow(){
   const r=SIM.res;if(!r){alert('Primero corré una simulación.');return}
   S.sim=S.sim||{bots:[]};S.sim.bots=S.sim.bots||[];
-  if(S.sim.bots.some(b=>b.t===r.t&&b.strat===r.strat&&simDir(b.dir)===r.dir&&b.p.a===r.p.a&&b.p.b===r.p.b&&b.p.c===r.p.c)){alert('Ya estás siguiendo esa estrategia en '+r.sym+'.');return}
-  S.sim.bots.push({id:'b'+Date.now().toString(36),sym:r.sym,t:r.t,strat:r.strat,dir:r.dir,p:{...r.p},cap:r.cap,fee:r.fee,start:today()});save();render()
+  const k2=x=>x.strat2&&x.p2?x.strat2+'|'+x.p2.a+'|'+x.p2.b+'|'+x.p2.c:'';
+  if(S.sim.bots.some(b=>b.t===r.t&&b.strat===r.strat&&simDir(b.dir)===r.dir&&b.p.a===r.p.a&&b.p.b===r.p.b&&b.p.c===r.p.c&&k2(b)===k2(r))){alert('Ya estás siguiendo esa estrategia en '+r.sym+'.');return}
+  const nb={id:'b'+Date.now().toString(36),sym:r.sym,t:r.t,strat:r.strat,dir:r.dir,p:{...r.p},cap:r.cap,fee:r.fee,start:today()};if(r.strat2&&r.p2){nb.strat2=r.strat2;nb.p2={...r.p2}}
+  S.sim.bots.push(nb);save();render()
 }
 function simDel(id){if(!confirm('¿Dejar de seguir esta estrategia? Se borra su historial simulado.'))return;S.sim.bots=S.sim.bots.filter(b=>b.id!==id);delete SIMB[id];save();render()}
 async function simBots(){
   if(SIMBUSY)return;const todo=((S.sim&&S.sim.bots)||[]).filter(b=>!SIMB[b.id]||SIMB[b.id].d!==today());if(!todo.length)return;SIMBUSY=true;
   for(const b of todo){
     try{
-      if(!SIM_NAME[b.strat]||!/^[A-Z0-9.]{1,8}$/.test(String(b.t||''))||!/^\d{4}-\d{2}-\d{2}$/.test(String(b.start||'')))throw new Error('mal');
+      if(!SIM_NAME[b.strat]||(b.strat2&&!(SIM_NAME[b.strat2]&&b.p2))||!/^[A-Z0-9.]{1,8}$/.test(String(b.t||''))||!/^\d{4}-\d{2}-\d{2}$/.test(String(b.start||'')))throw new Error('mal');
       const full=await histFull(b.t);let s=-1;for(let i=0;i<full.length;i++)if(full[i].date>b.start){s=i;break}
       const from=Math.max(0,(s<0?full.length:s)-520),bars=full.slice(from),s2=s<0?-1:s-from,last=bars[bars.length-1].date;
-      if(s2<1){const w=simWant(bars,b.strat,b.p,b.dir);SIMB[b.id]={d:today(),wait:true,next:w[w.length-1],last}}
-      else SIMB[b.id]={d:today(),r:simRun(bars,b.strat,b.p,+b.cap||10000,+b.fee||0,s2,b.dir),last,days:bars.length-s2}
+      if(s2<1){const w=simWant(bars,b.strat,b.p,b.dir,b.strat2,b.p2);SIMB[b.id]={d:today(),wait:true,next:w[w.length-1],last}}
+      else SIMB[b.id]={d:today(),r:simRun(bars,b.strat,b.p,+b.cap||10000,+b.fee||0,s2,b.dir,b.strat2,b.p2),last,days:bars.length-s2}
     }catch(e){SIMB[b.id]={d:today(),err:'No pude traer los precios de '+String(b.t||'')+'.'}}
   }
   SIMBUSY=false;if(TAB==='trading'&&TVIEW==='sim'&&!document.querySelector('input:focus,select:focus,textarea:focus'))render()
 }
 function simBotRow(b){
-  const x=SIMB[b.id],nm=`<b>${esc(b.sym)}</b> · ${esc(simName(b.strat,b.p||{},b.dir))}`;let tag,act,body='';
+  const x=SIMB[b.id],nm=`<b>${esc(b.sym)}</b> · ${esc(simName(b.strat,b.p||{},b.dir,b.strat2,b.p2))}`;let tag,act,body='';
   const fd=d=>d.slice(8,10)+'/'+d.slice(5,7);
   if(!x){tag='<span class="tag">cargando</span>';act='Leyendo precios…'}
   else if(x.err){tag='<span class="tag warn">sin datos</span>';act=esc(x.err)}
@@ -824,7 +857,7 @@ function simBotRow(b){
   return`<div class="rc"><div class="rh"><div>${nm}${tag}</div><button class="btn sec sm" onclick="simDel('${esc(b.id)}')">×</button></div><div class="s"><b>${act}</b></div>${body}</div>`
 }
 function rSim(){
-  const d=SIM_DEF[SIM.strat],r=SIM.res,bots=(S.sim&&S.sim.bots)||[];
+  const d=SIM_DEF[SIM.strat],s2=simS2(),d2=s2?SIM_DEF[s2]:null,r=SIM.res,bots=(S.sim&&S.sim.bots)||[];
   const syms=[...new Set([...consolidated().map(c=>c.sym),...Object.values(S.watch).flat()])].filter(s=>/^[A-Z0-9.]{1,8}$/.test(s));
   setTimeout(simBots,0);
   let out=`<div class="card"><h2>Simulador de estrategias <small>historia real, plata simulada</small></h2>
@@ -834,15 +867,21 @@ function rSim(){
   <div><label>Regla</label><select onchange="simStrat(this.value)">${Object.keys(SIM_NAME).map(k=>`<option value="${k}"${SIM.strat===k?' selected':''}>${SIM_NAME[k]}</option>`).join('')}</select></div>
   <div><label>Dirección</label><select onchange="SIM.dir=simDir(this.value);SIM.res=null;render()">${Object.keys(SIM_DIR).map(k=>`<option value="${k}"${simDir(SIM.dir)===k?' selected':''}>${SIM_DIR[k]}</option>`).join('')}</select></div>
   <div><label>${d[0]}</label><input type="number" step="1" value="${esc(SIM.a)}" onchange="SIM.a=this.value;SIM.res=null"></div>
-  <div><label>${d[2]}</label><input type="number" step="1" value="${esc(SIM.b)}" onchange="SIM.b=this.value;SIM.res=null"></div>
-  ${SIM.strat==='rsi'?`<div><label>Período del RSI</label><input type="number" step="1" value="${esc(SIM.c)}" onchange="SIM.c=this.value;SIM.res=null"></div>`:''}
+  <div><label>${d[2]}</label><input type="number" step="${SIM.strat==='bol'?'0.1':'1'}" value="${esc(SIM.b)}" onchange="SIM.b=this.value;SIM.res=null"></div>
+  ${d[4]?`<div><label>${d[4]}</label><input type="number" step="1" value="${esc(SIM.c)}" onchange="SIM.c=this.value;SIM.res=null"></div>`:''}
+  <div><label>Combinar con otra regla</label><select onchange="simStrat2(this.value)"><option value="">No, una sola regla</option>${Object.keys(SIM_NAME).filter(k=>k!==SIM.strat).map(k=>`<option value="${k}"${s2===k?' selected':''}>${SIM_NAME[k]}</option>`).join('')}</select></div>
+  ${d2?`<div><label>2ª regla · ${d2[0]}</label><input type="number" step="1" value="${esc(SIM.a2)}" onchange="SIM.a2=this.value;SIM.res=null"></div>
+  <div><label>2ª regla · ${d2[2]}</label><input type="number" step="${s2==='bol'?'0.1':'1'}" value="${esc(SIM.b2)}" onchange="SIM.b2=this.value;SIM.res=null"></div>
+  ${d2[4]?`<div><label>2ª regla · ${d2[4]}</label><input type="number" step="1" value="${esc(SIM.c2)}" onchange="SIM.c2=this.value;SIM.res=null"></div>`:''}`:''}
   <div><label>Capital US$</label><input type="number" step="100" value="${esc(SIM.cap)}" onchange="SIM.cap=this.value;SIM.res=null"></div>
   <div><label>Comisión % por punta</label><input type="number" step="0.05" value="${esc(simFee())}" onchange="SIM.fee=this.value;SIM.res=null"></div></div>
   <p class="help">${SIM_HELP[SIM.strat]}${SIM_DIRHELP[simDir(SIM.dir)]}</p>
+  <div class="al b" style="margin-top:8px"><b>${SIM_NAME[SIM.strat]}, en criollo.</b> ${SIM_FUT[SIM.strat]}</div>
+  ${s2?`<div class="al b" style="margin-top:8px"><b>${SIM_NAME[s2]}, en criollo.</b> ${SIM_FUT[s2]}</div><div class="al b" style="margin-top:8px"><b>Las dos juntas.</b> ${SIM_FUT.combo}</div>`:''}
   <button class="btn" style="margin-top:8px" onclick="simGo()"${SIM.busy?' disabled':''}>${SIM.busy?'Simulando…':'Simular'}</button>
   ${SIM.err?`<div class="al r" style="margin-top:10px">${esc(SIM.err)}</div>`:''}</div>`;
   if(r){const diff=r.final-r.bhFinal,need=Math.pow(10,1/2)-1;
-    out+=`<div class="card"><h2>${esc(r.sym)} · ${esc(simName(r.strat,r.p,r.dir))} <small>${r.d0} a ${r.d1}</small></h2>
+    out+=`<div class="card"><h2>${esc(r.sym)} · ${esc(simName(r.strat,r.p,r.dir,r.strat2,r.p2))} <small>${r.d0} a ${r.d1}</small></h2>
     <div class="al ${diff>0?'g':'r'}">${diff>0?'Le ganó a':'Rindió menos que'} comprar y mantener por <b>${usd(Math.abs(diff))}</b> (${usd(r.final)} contra ${usd(r.bhFinal)}).</div>
     <div class="grid"><div class="kpi"><div class="l">Capital final</div><div class="v ${cls(r.final-r.cap)}">${usd(r.final)}</div><div class="xs mut">${pct(r.final/r.cap-1)} en ${num(r.yrs,1)} años</div></div>
     <div class="kpi"><div class="l">Rendimiento anual</div><div class="v ${cls(r.cagr)}">${pct(r.cagr)}</div><div class="xs mut">comprar y mantener ${pct(r.bhCagr)}</div></div>
@@ -858,6 +897,9 @@ function rSim(){
   out+=`<div class="card"><h2>Estrategias en seguimiento <small>${bots.length}</small></h2>
   ${bots.length?bots.map(simBotRow).join(''):'<div class="mut s">Todavía no seguís ninguna. Corré una simulación y tocá "Seguir con plata simulada desde hoy".</div>'}
   <p class="help">Cada estrategia arranca en efectivo el día que la empezás a seguir y se recalcula sola con los precios nuevos. La señal sale del cierre de un día y la operación se simula al cierre del siguiente. El historial de precios llega con uno o dos días de demora.</p></div>
+  <div class="card"><h2>Diccionario del hincha <small>cada cosa, explicada con fútbol</small></h2>
+  <details><summary>Los indicadores</summary>${Object.keys(SIM_NAME).map(k=>`<div class="s" style="margin-top:8px"><b>${SIM_NAME[k]}.</b> ${SIM_FUT[k]}</div>`).join('')}<div class="s" style="margin-top:8px"><b>Combinar dos reglas.</b> ${SIM_FUT.combo}</div></details>
+  <details><summary>Los números del resultado</summary>${SIM_GLOS.map(g=>`<div class="s" style="margin-top:8px"><b>${g[0]}.</b> ${g[1]}</div>`).join('')}</details></div>
   <div class="card"><h2>Límites del simulador</h2><div class="s">Usa un precio por día, así que no sirve para scalping ni operaciones dentro del día. Opera con todo el capital y sin apalancamiento. La venta en corto es uno a uno: no cuenta el costo de alquilar el papel ni los dividendos, que en la vida real restan, y un corto puede perder más de lo que una compra puede perder. Sirve para practicar la lógica: en IOL no se pueden vender CEDEARs en corto. Mide la acción en dólares en EEUU: el CEDEAR en pesos además se mueve con el dólar. Que una regla haya funcionado no garantiza que siga funcionando.</div></div>`;
   return out
 }
@@ -869,7 +911,7 @@ function rAjustes(){return`<div class="card"><h2>Caja por broker</h2>${Object.ke
   <div class="card"><h2>Investor Trust (US$, manual)</h2>${S.it.map((x,i)=>`<div class="f"><input value="${esc(x.n)}" onchange="S.it[${i}].n=this.value;save()"><input type="number" value="${x.usd}" onchange="S.it[${i}].usd=+this.value;save()"></div>`).join('')}</div>
   <div class="card"><h2>Mercado</h2><div class="f"><div><label>Dólar para valuar</label><select onchange="S.settings.fxMode=this.value;save();render()"><option value="mep"${S.settings.fxMode!=='ccl'?' selected':''}>MEP (recomendado)</option><option value="ccl"${S.settings.fxMode==='ccl'?' selected':''}>CCL</option></select></div><div><label>Dólar manual (vacío = automático)</label><input value="${esc(S.settings.cclManual)}" onchange="S.settings.cclManual=this.value;save();render()"></div></div>
   <label>Proxies para técnicos (ticker=EEUU; vacío = sin datos)</label><input value="${Object.entries(S.settings.proxies).map(([k,v])=>k+'='+v).join(', ')}" onchange="S.settings.proxies=Object.fromEntries(this.value.split(',').map(s=>s.trim()).filter(Boolean).map(s=>s.split('=').map(x=>x.trim())));save();refreshTech()">
-  <p class="help">Versión 2.7 · base 7/12/2026 · Estado: MEP ${M.status.mep?'✓':'✗'} · CCL ${M.status.ccl?'✓':'✗'} · CEDEARs ${M.status.ced?'✓':'✗'} · cripto ${M.status.cg?'✓':'✗'} · técnicos ${M.status.hist||0} tickers</p>
+  <p class="help">Versión 2.9 · base 7/12/2026 · Estado: MEP ${M.status.mep?'✓':'✗'} · CCL ${M.status.ccl?'✓':'✗'} · CEDEARs ${M.status.ced?'✓':'✗'} · cripto ${M.status.cg?'✓':'✗'} · técnicos ${M.status.hist||0} tickers</p>
   <button class="btn sec sm" onclick="clearHist()">Forzar recarga de historiales</button></div>
   <div class="card"><h2>Sincronización entre dispositivos</h2><p class="help">Ya viene conectada a tu proyecto Firebase <b>mesa-maxi</b>: no hay que pegar nada. Todo lo que cargás se guarda en la nube (<code>mesas/${esc(S.settings.mesaId)}</code>) y aparece en cualquier dispositivo donde abras la Mesa. El cuadro de abajo es solo para usar otro proyecto.</p>
   <textarea id="fbCfg" rows="5" placeholder="Vacío = proyecto mesa-maxi (incluido)">${esc(S.settings.firebase)}</textarea>
