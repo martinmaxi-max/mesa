@@ -68,6 +68,18 @@ label{font-size:11px;color:var(--mut);display:block;margin-bottom:3px}
 .help{font-size:12px;color:var(--mut);margin:4px 0 0}
 details summary{cursor:pointer;color:var(--mut);font-size:12px;margin-top:6px}
 a{color:var(--b)}
+.tk{background:none;border:0;padding:7px 6px 7px 0;margin:-7px 0;color:inherit;font:inherit;font-weight:700;cursor:pointer;white-space:nowrap}
+.tk svg{width:11px;height:11px;margin-left:5px;vertical-align:-1px;color:var(--b)}
+.tm div[data-s]{cursor:pointer}
+#sheet{position:fixed;inset:0;z-index:20;background:var(--bg);display:none;flex-direction:column;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
+#sheet.on{display:flex}
+#sheet .shH{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:10px 12px 10px 16px;border-bottom:1px solid var(--line)}
+#sheet .shH h2{font-size:16px;margin:0}
+#sheet .shX{flex:none;width:44px;height:44px;border-radius:12px;background:var(--card2);border:1px solid var(--line);color:var(--tx);font-size:22px;line-height:1;cursor:pointer}
+#shB{flex:1;min-height:0;position:relative}
+#shB iframe{display:block}
+#shB .msg{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;text-align:center;padding:24px;color:var(--mut);font-size:13px}
+#shF{padding:8px 16px 10px;border-top:1px solid var(--line);font-size:11px;color:var(--mut);line-height:1.4}
 </style>
 </head>
 <body>
@@ -77,6 +89,7 @@ a{color:var(--b)}
 </header>
 <main id="app"></main>
 <nav id="nav"></nav>
+<div id="sheet" role="dialog" aria-modal="true" aria-labelledby="shT"><div class="shH"><div><h2 id="shT"></h2><div class="s mut" id="shS"></div></div><button class="shX" id="shX" onclick="closeSheet()" aria-label="Cerrar">×</button></div><div id="shB"></div><div id="shF"></div></div>
 
 <script>
 /* =========================================================
@@ -282,7 +295,7 @@ function rResultado(t){
   </div>
   <div class="card"><h2>Por broker</h2><div class="tw"><table><tr><th>Broker</th><th>Pagaste</th><th>Vale hoy</th><th>Resultado</th><th>%</th></tr>${['IOL','Santander','Binance'].filter(b=>r.by[b]).map(b=>row(b,r.by[b].cost,r.by[b].val)).join('')}${row('Total',r.cost,r.val)}</table></div></div>
   <div class="card"><h2>Por papel <small>de la que más gana a la que más pierde</small></h2><div class="tw"><table><tr><th>Ticker</th><th>Pagaste</th><th>Vale hoy</th><th>Resultado</th><th>%</th></tr>
-  ${r.rows.map(k=>`<tr><td>${semDot(T(k.sym))}<b>${k.sym}</b><div class="xs mut">${[...new Set(k.br)].join(' + ')}${k.ok?'':' · falta un PPC'}</div></td><td>${k.cost>0?usd(k.cost):'—'}</td><td>${k.cost>0?usd(k.val):usd(k.valSin||0)}</td><td class="${cls(k.gain)}">${k.cost>0?sgn(k.gain):'<span class="mut xs">sin PPC</span>'}</td><td class="${cls(k.gain)}">${k.pct!=null?pct(k.pct):'—'}</td></tr>`).join('')}
+  ${r.rows.map(k=>`<tr><td>${semDot(T(k.sym))}${tk(k.sym)}<div class="xs mut">${[...new Set(k.br)].join(' + ')}${k.ok?'':' · falta un PPC'}</div></td><td>${k.cost>0?usd(k.cost):'—'}</td><td>${k.cost>0?usd(k.val):usd(k.valSin||0)}</td><td class="${cls(k.gain)}">${k.cost>0?sgn(k.gain):'<span class="mut xs">sin PPC</span>'}</td><td class="${cls(k.gain)}">${k.pct!=null?pct(k.pct):'—'}</td></tr>`).join('')}
   </table></div></div>`
 }
 
@@ -371,6 +384,7 @@ function rInicio(){
   </div>
 
   <div class="card"><h2>Agenda <small>balances y eventos</small></h2>
+    <button class="btn sec" style="width:100%;margin-bottom:10px" onclick="openCal()">Calendario económico de EE.UU. ›</button>
     ${S.agenda.slice().sort((a,b)=>a.date.localeCompare(b.date)).filter(a=>a.date>=today()).map((a,i)=>`<div class="s" style="padding:4px 0">${a.date.slice(8,10)}/${a.date.slice(5,7)} · <b>${esc(a.sym)}</b> ${esc(a.text)}</div>`).join('')||'<div class="mut s">Nada cargado.</div>'}
     <div class="f" style="margin-top:8px"><input id="agD" type="date"><input id="agS" placeholder="Ticker"><input id="agT" placeholder="Evento"></div>
     <button class="btn sec sm" onclick="addAgenda()">+ Agregar evento</button>
@@ -401,13 +415,14 @@ function rCartera(){
   const cons=consolidated(),t=totals();
   const seg=`<div class="seg">${[['res','Resultado'],['tabla','Tabla'],['mapa','Mapa'],['broker','Por broker'],['ppc','Cargar PPC']].map(([k,l])=>`<button class="${CVIEW===k?'on':''}" onclick="CVIEW='${k}';localSet('mesa27_cview','${k}');render()">${l}</button>`).join('')}</div>`;
   if(CVIEW==='res')return seg+rResultado(t);
-  if(CVIEW==='mapa')return seg+`<div class="card"><h2>Mapa de tu cartera <small>tamaño = peso · color = tendencia</small></h2>${treemap(cons,t.inv)}</div>`;
-  if(CVIEW==='broker')return seg+['IOL','Santander','Binance'].map(b=>{const hs=t.hs.filter(h=>h.broker===b).sort((x,y)=>y.val-x.val);const c=t.cb[b]||0;return`<div class="card"><h2>${b} <small>${usd(t.by[b])}</small></h2><div class="tw"><table><tr><th>Ticker</th><th>Cant.</th><th>Precio</th><th>US$</th></tr>${hs.map(h=>`<tr><td>${semDot(T(h.sym))}${h.sym}</td><td>${num(h.qty,h.kind==='cripto'?4:0)}</td><td>${h.kind==='cripto'?usd(h.pu,0):ars(priceArs(h))}</td><td>${usd(h.val)}</td></tr>`).join('')}${Math.abs(c)>=0.5?`<tr><td class="mut">Caja</td><td></td><td></td><td class="${c<0?'r':''}">${usd(c)}</td></tr>`:''}</table></div></div>`}).join('')+`<div class="card"><h2>Investor Trust <small>${usd(t.it)} · fondo de liquidez, cuenta como caja</small></h2><table>${S.it.map(x=>`<tr><td>${esc(x.n)}</td><td>${usd(+x.usd)}</td></tr>`).join('')}</table><p class="help">Valores manuales. Se editan en Ajustes.</p></div><div class="card"><h2>Efectivo fuera de brokers <small>${usd(t.ef)}</small></h2><p class="help">Plata líquida que no está en ningún broker. Cuando la mandes a invertir, registralo en Movimientos → Aporte / traspaso (sale de Efectivo, va al broker).</p></div>`;
+  if(CVIEW==='mapa')return seg+`<div class="card"><h2>Mapa de tu cartera <small>tamaño = peso · color = tendencia · tocá uno para ver su gráfico</small></h2>${treemap(cons,t.inv)}</div>`;
+  if(CVIEW==='broker')return seg+['IOL','Santander','Binance'].map(b=>{const hs=t.hs.filter(h=>h.broker===b).sort((x,y)=>y.val-x.val);const c=t.cb[b]||0;return`<div class="card"><h2>${b} <small>${usd(t.by[b])}</small></h2><div class="tw"><table><tr><th>Ticker</th><th>Cant.</th><th>Precio</th><th>US$</th></tr>${hs.map(h=>`<tr><td>${semDot(T(h.sym))}${tk(h.sym)}</td><td>${num(h.qty,h.kind==='cripto'?4:0)}</td><td>${h.kind==='cripto'?usd(h.pu,0):ars(priceArs(h))}</td><td>${usd(h.val)}</td></tr>`).join('')}${Math.abs(c)>=0.5?`<tr><td class="mut">Caja</td><td></td><td></td><td class="${c<0?'r':''}">${usd(c)}</td></tr>`:''}</table></div></div>`}).join('')+`<div class="card"><h2>Investor Trust <small>${usd(t.it)} · fondo de liquidez, cuenta como caja</small></h2><table>${S.it.map(x=>`<tr><td>${esc(x.n)}</td><td>${usd(+x.usd)}</td></tr>`).join('')}</table><p class="help">Valores manuales. Se editan en Ajustes.</p></div><div class="card"><h2>Efectivo fuera de brokers <small>${usd(t.ef)}</small></h2><p class="help">Plata líquida que no está en ningún broker. Cuando la mandes a invertir, registralo en Movimientos → Aporte / traspaso (sale de Efectivo, va al broker).</p></div>`;
   if(CVIEW==='ppc'){const hs=t.hs.filter(h=>h.kind!=='cripto'||true);return seg+`<div class="card"><h2>Precio promedio de compra (US$) <small>para ver ganancia real</small></h2><p class="help">Cargá el PPC en dólares por CEDEAR (o por unidad en cripto). Si solo sabés el PPC en pesos, dividilo por el dólar MEP del día de compra.</p><div class="tw"><table><tr><th>Posición</th><th>Cant.</th><th>PPC US$</th></tr>${hs.map(h=>`<tr><td>${h.broker[0]} · ${h.sym}</td><td>${num(h.qty,h.kind==='cripto'?4:0)}</td><td><input style="width:100px;text-align:right" type="number" step="any" value="${h.ppc!=null?+h.ppc.toFixed(4):''}" onchange="setPpc('${h.id}',this.value)"></td></tr>`).join('')}</table></div></div>`}
   return seg+`<div class="card"><h2>Posiciones consolidadas <small>${cons.length} papeles</small></h2>
   <div class="tw"><table><tr><th>Ticker</th><th>US$</th><th>Peso</th><th>Día</th><th>vs media 200</th><th>Rango 1a</th><th>vs S&P 3m</th><th>Result.</th></tr>
-  ${cons.map(c=>{const x=T(c.sym);const res=c.costOk&&c.cost?c.val/c.cost-1:null;return`<tr><td>${semDot(x)}<b>${c.sym}</b><div class="xs mut">${c.brokers.join(' ')}</div></td><td>${usd(c.val)}</td><td>${num(c.val/t.inv*100,1)}%</td><td class="${cls(c.day)}">${pct(c.day)}</td><td class="${cls(x?.dist)}">${pct(x?.dist)}${x?.slope!=null?(x.slope>0?' ↗':' ↘'):''}</td><td>${x?.pos!=null?num(x.pos*100,0)+'%':'—'}</td><td class="${cls(x?.rs63)}">${x?.rs63!=null?pct(x.rs63,0):'—'}</td><td class="${cls(res)}">${res!=null?pct(res,0):'<span class="mut xs">sin PPC</span>'}</td></tr>`}).join('')}
+  ${cons.map(c=>{const x=T(c.sym);const res=c.costOk&&c.cost?c.val/c.cost-1:null;return`<tr><td>${semDot(x)}${tk(c.sym)}<div class="xs mut">${c.brokers.join(' ')}</div></td><td>${usd(c.val)}</td><td>${num(c.val/t.inv*100,1)}%</td><td class="${cls(c.day)}">${pct(c.day)}</td><td class="${cls(x?.dist)}">${pct(x?.dist)}${x?.slope!=null?(x.slope>0?' ↗':' ↘'):''}</td><td>${x?.pos!=null?num(x.pos*100,0)+'%':'—'}</td><td class="${cls(x?.rs63)}">${x?.rs63!=null?pct(x.rs63,0):'—'}</td><td class="${cls(res)}">${res!=null?pct(res,0):'<span class="mut xs">sin PPC</span>'}</td></tr>`}).join('')}
   </table></div>
+  <p class="help">Tocá un ticker para ver sus velas e indicadores.</p>
   <details><summary>¿Cómo leer esta tabla?</summary><p class="help"><span class="dot verde"></span><b>En tendencia</b>: precio arriba de su media de 200 ruedas y la media subiendo.<br><span class="dot amarillo"></span><b>Zona de definición</b>: hasta 7% debajo de la media (puede volver a tendencia), o arriba pero con la media todavía sin subir.<br><span class="dot rojo"></span><b>En baja</b>: más de 7% debajo; promediar acá es "atajar un cuchillo".<br><b>Rango 1a</b>: 0% = mínimo del año, 100% = máximo.<br><b>vs S&P 3m</b>: cuántos puntos le ganó (+) o perdió (−) al S&P 500 en 3 meses.<br>Técnicos calculados sobre la acción en USD (BTC usa IBIT, WBETH usa ETHA, YPFD usa YPF).</p></details>
   </div>`
 }
@@ -420,7 +435,7 @@ function treemap(items,total){
     if(R.w>=R.h){const cw=s/R.h;let cy=R.y;row.forEach(n=>{const ch=n.a/cw;out.push({...n,x:R.x,y:cy,w:cw,h:ch});cy+=ch});R={x:R.x+cw,y:R.y,w:R.w-cw,h:R.h}}
     else{const ch=s/R.w;let cx=R.x;row.forEach(n=>{const cw=n.a/ch;out.push({...n,x:cx,y:R.y,w:cw,h:ch});cx+=cw});R={x:R.x,y:R.y+ch,w:R.w,h:R.h-ch}}}
   const col={verde:'#166534',amarillo:'#854d0e',rojo:'#7f1d1d',nd:'#334155'};
-  return`<div class="tm">${out.map(n=>{const x=T(n.sym);return`<div style="left:${n.x/W*100}%;top:${n.y/H*100}%;width:${n.w/W*100}%;height:${n.h/H*100}%;background:${col[x?x.sem:'nd']}"><b>${n.sym}</b>${num(n.val/total*100,1)}%<br>${x?.dist!=null?pct(x.dist,0):''}</div>`}).join('')}</div>`
+  return`<div class="tm">${out.map(n=>{const x=T(n.sym);return`<div style="left:${n.x/W*100}%;top:${n.y/H*100}%;width:${n.w/W*100}%;height:${n.h/H*100}%;background:${col[x?x.sem:'nd']}"${tvSym(n.sym)?` data-s="${esc(n.sym)}" onclick="openChart(this.dataset.s)"`:''}><b>${n.sym}</b>${num(n.val/total*100,1)}%<br>${x?.dist!=null?pct(x.dist,0):''}</div>`}).join('')}</div>`
 }
 function setPpc(id,v){const p=S.positions.find(p=>p.id===id);if(!p){alert('Esta posición nació de movimientos: su PPC se calcula solo.');return}p.ppcUsd=v===''?null:+v;save();render()}
 
@@ -431,8 +446,9 @@ function rWatch(){
   return`<div class="seg">${names.map(n=>`<button class="${n===WTAB?'on':''}" onclick="WTAB='${esc(n)}';render()">${esc(n)}</button>`).join('')}</div>
   <div class="card"><h2>${esc(WTAB)} <small>orden: gatillos → tendencia → fuerza</small></h2>
   <div class="tw"><table><tr><th>Ticker</th><th>vs media 200</th><th>Pendiente</th><th>Rango 1a</th><th>vs S&P 3m</th><th>vs S&P 6m</th><th></th></tr>
-  ${list.map(({s,x})=>`<tr><td>${semDot(x)}<b>${s}</b>${own.has(s)?'<span class="tag">tenés</span>':''}${x?.gatillo?'<span class="tag hot">GATILLO</span>':''}</td><td class="${cls(x?.dist)}">${pct(x?.dist)}</td><td>${x?.slope!=null?(x.slope>0?'<span class="g">↗ sube</span>':'<span class="r">↘ baja</span>'):'—'}</td><td>${x?.pos!=null?num(x.pos*100,0)+'%':'—'}</td><td class="${cls(x?.rs63)}">${x?.rs63!=null?pct(x.rs63,0):'—'}</td><td class="${cls(x?.rs126)}">${x?.rs126!=null?pct(x.rs126,0):'—'}</td><td><button class="btn sec sm" onclick="delW('${s}')">×</button></td></tr>`).join('')}
+  ${list.map(({s,x})=>`<tr><td>${semDot(x)}${tk(s,1)}${own.has(s)?'<span class="tag">tenés</span>':''}${x?.gatillo?'<span class="tag hot">GATILLO</span>':''}</td><td class="${cls(x?.dist)}">${pct(x?.dist)}</td><td>${x?.slope!=null?(x.slope>0?'<span class="g">↗ sube</span>':'<span class="r">↘ baja</span>'):'—'}</td><td>${x?.pos!=null?num(x.pos*100,0)+'%':'—'}</td><td class="${cls(x?.rs63)}">${x?.rs63!=null?pct(x.rs63,0):'—'}</td><td class="${cls(x?.rs126)}">${x?.rs126!=null?pct(x.rs126,0):'—'}</td><td><button class="btn sec sm" onclick="delW('${s}')">×</button></td></tr>`).join('')}
   </table></div>
+  <p class="help">Tocá un ticker para ver sus velas e indicadores.</p>
   <div class="f" style="margin-top:10px"><input id="wAdd" placeholder="Agregar ticker (EEUU, ej. ANET)"><button class="btn sec" onclick="addW()">+ Agregar</button></div>
   </div>
   <div class="card"><h2>Regla de entrada (largo plazo)</h2>
@@ -591,7 +607,7 @@ function radarFollow(t){S.watch.Radar=S.watch.Radar||[];if(!S.watch.Radar.includ
 function radarToCalc(sym,stop){const l=M.ced[sym];TVIEW='bolsillo';go('trading');const g=id=>document.getElementById(id);g('cS').value=sym;g('cU').value='ARS';if(l&&l.c>0){g('cE').value=l.c;g('cSt').value=Math.round(l.c*(1-stop)*100)/100;g('cT').value=Math.round(l.c*(1+2*stop)*100)/100;calc()}g('cS').scrollIntoView({block:'center'})}
 function radarRow(r,own,trade){
   const l=M.ced[r.sym],lst=radarList(r.t),sem=r.dist>0&&r.slope>0?'verde':'amarillo';
-  return`<div class="rc"><div class="rh"><div><span class="dot ${sem}"></span><b>${esc(r.sym)}</b>${own.has(r.t)?'<span class="tag">tenés</span>':''}${lst?`<span class="tag">${esc(lst)}</span>`:''}${r.gatillo&&!trade?'<span class="tag hot">GATILLO</span>':''}${trade?`<span class="tag hot">${r.setup}</span>`:''}${trade&&r.rsi>=75?'<span class="tag warn">recalentado</span>':''}${r.liq<1e8?'<span class="tag warn">poca liquidez</span>':''}</div><div class="mut xs">${l&&l.c>0?ars(l.c):''}</div></div>
+  return`<div class="rc"><div class="rh"><div><span class="dot ${sem}"></span>${tk(r.sym)}${own.has(r.t)?'<span class="tag">tenés</span>':''}${lst?`<span class="tag">${esc(lst)}</span>`:''}${r.gatillo&&!trade?'<span class="tag hot">GATILLO</span>':''}${trade?`<span class="tag hot">${r.setup}</span>`:''}${trade&&r.rsi>=75?'<span class="tag warn">recalentado</span>':''}${r.liq<1e8?'<span class="tag warn">poca liquidez</span>':''}</div><div class="mut xs">${l&&l.c>0?ars(l.c):''}</div></div>
   <div class="s">${r.why}</div>
   ${trade?`<div class="s b">Stop sugerido ${pct(-r.stop,1)} · objetivo ${pct(2*r.stop,1)} (el doble de lo que arriesgás).</div>`:`<div class="s ${r.ac}">${r.act}</div>`}
   <div class="ra">${trade?`<button class="btn sec sm" onclick="radarToCalc('${r.sym}',${r.stop.toFixed(4)})">¿Cuánto compro?</button>`:''}${lst?'':`<button class="btn sec sm" onclick="radarFollow('${r.t}')">+ Seguir en watchlist</button>`}</div></div>`
@@ -633,7 +649,7 @@ function rTrading(){const tr=S.trading,st=tradeStats();const riskUsd=st.cap*tr.r
   <div id="cOut" class="s mut">Cargá entrada y stop.</div>
   <button class="btn" style="margin-top:8px" onclick="openTrade()">Abrir trade con esto</button>
   </div>
-  <div class="card"><h2>Abiertas</h2>${st.open.length?`<div class="tw"><table><tr><th>Ticker</th><th>Cant.</th><th>Entrada</th><th>Stop</th><th>Actual</th><th>Resultado</th><th></th></tr>${st.open.map(t=>{const c=curPx(t),p=tPnl(t,c);const hit=c!=null&&c<=t.stop;return`<tr><td><b>${t.sym}</b><div class="xs mut">${t.date.slice(5)}</div></td><td>${num(t.qty)}</td><td>${num(t.entry,2)}</td><td class="${hit?'r':''}">${num(t.stop,2)}${hit?' ⚠':''}</td><td>${c!=null?num(c,2):'—'}</td><td class="${cls(p.usd)}">${p.usd!=null?usd(p.usd)+' · '+num(p.r,1)+'R':'—'}</td><td><button class="btn sec sm" onclick="closeTrade('${t.id}')">Cerrar</button></td></tr>`}).join('')}</table></div>`:'<div class="mut s">Ninguna.</div>'}</div>
+  <div class="card"><h2>Abiertas</h2>${st.open.length?`<div class="tw"><table><tr><th>Ticker</th><th>Cant.</th><th>Entrada</th><th>Stop</th><th>Actual</th><th>Resultado</th><th></th></tr>${st.open.map(t=>{const c=curPx(t),p=tPnl(t,c);const hit=c!=null&&c<=t.stop;return`<tr><td>${tk(t.sym)}<div class="xs mut">${t.date.slice(5)}</div></td><td>${num(t.qty)}</td><td>${num(t.entry,2)}</td><td class="${hit?'r':''}">${num(t.stop,2)}${hit?' ⚠':''}</td><td>${c!=null?num(c,2):'—'}</td><td class="${cls(p.usd)}">${p.usd!=null?usd(p.usd)+' · '+num(p.r,1)+'R':'—'}</td><td><button class="btn sec sm" onclick="closeTrade('${t.id}')">Cerrar</button></td></tr>`}).join('')}</table></div>`:'<div class="mut s">Ninguna.</div>'}</div>
   <div class="card"><h2>Diario <small>¿la timba suma?</small></h2>
   <div class="grid"><div class="kpi"><div class="l">Trades cerrados</div><div class="v">${st.n}</div></div><div class="kpi"><div class="l">% aciertos</div><div class="v">${st.win!=null?num(st.win*100,0)+'%':'—'}</div></div><div class="kpi"><div class="l">Ganancia prom.</div><div class="v g">${st.avgW!=null?num(st.avgW,2)+'R':'—'}</div></div><div class="kpi"><div class="l">Pérdida prom.</div><div class="v r">${st.avgL!=null?num(st.avgL,2)+'R':'—'}</div></div><div class="kpi"><div class="l">Expectativa</div><div class="v ${cls(st.exp)}">${st.exp!=null?num(st.exp,2)+'R':'—'}</div></div><div class="kpi"><div class="l">Resultado neto</div><div class="v ${cls(st.cap-tr.capital)}">${usd(st.cap-tr.capital)}</div></div></div>
   <p class="help">R = cuántas veces lo que arriesgaste. Expectativa positiva después de 20–30 trades = el sistema funciona. Todo neto de ${tr.fee}% de comisión por punta.</p>
@@ -911,7 +927,7 @@ function rAjustes(){return`<div class="card"><h2>Caja por broker</h2>${Object.ke
   <div class="card"><h2>Investor Trust (US$, manual)</h2>${S.it.map((x,i)=>`<div class="f"><input value="${esc(x.n)}" onchange="S.it[${i}].n=this.value;save()"><input type="number" value="${x.usd}" onchange="S.it[${i}].usd=+this.value;save()"></div>`).join('')}</div>
   <div class="card"><h2>Mercado</h2><div class="f"><div><label>Dólar para valuar</label><select onchange="S.settings.fxMode=this.value;save();render()"><option value="mep"${S.settings.fxMode!=='ccl'?' selected':''}>MEP (recomendado)</option><option value="ccl"${S.settings.fxMode==='ccl'?' selected':''}>CCL</option></select></div><div><label>Dólar manual (vacío = automático)</label><input value="${esc(S.settings.cclManual)}" onchange="S.settings.cclManual=this.value;save();render()"></div></div>
   <label>Proxies para técnicos (ticker=EEUU; vacío = sin datos)</label><input value="${Object.entries(S.settings.proxies).map(([k,v])=>k+'='+v).join(', ')}" onchange="S.settings.proxies=Object.fromEntries(this.value.split(',').map(s=>s.trim()).filter(Boolean).map(s=>s.split('=').map(x=>x.trim())));save();refreshTech()">
-  <p class="help">Versión 2.9 · base 7/12/2026 · Estado: MEP ${M.status.mep?'✓':'✗'} · CCL ${M.status.ccl?'✓':'✗'} · CEDEARs ${M.status.ced?'✓':'✗'} · cripto ${M.status.cg?'✓':'✗'} · técnicos ${M.status.hist||0} tickers</p>
+  <p class="help">Versión 3.0 · base 7/12/2026 · Estado: MEP ${M.status.mep?'✓':'✗'} · CCL ${M.status.ccl?'✓':'✗'} · CEDEARs ${M.status.ced?'✓':'✗'} · cripto ${M.status.cg?'✓':'✗'} · técnicos ${M.status.hist||0} tickers</p>
   <button class="btn sec sm" onclick="clearHist()">Forzar recarga de historiales</button></div>
   <div class="card"><h2>Sincronización entre dispositivos</h2><p class="help">Ya viene conectada a tu proyecto Firebase <b>mesa-maxi</b>: no hay que pegar nada. Todo lo que cargás se guarda en la nube (<code>mesas/${esc(S.settings.mesaId)}</code>) y aparece en cualquier dispositivo donde abras la Mesa. El cuadro de abajo es solo para usar otro proyecto.</p>
   <textarea id="fbCfg" rows="5" placeholder="Vacío = proyecto mesa-maxi (incluido)">${esc(S.settings.firebase)}</textarea>
@@ -964,6 +980,45 @@ function alertDoc(){
 function alertPush(){
   if(!FB.db||!M.status.hist)return;clearTimeout(alertT);
   alertT=setTimeout(()=>{try{FB.db.collection('mesas').doc(S.settings.mesaId+'_alertas').set({json:JSON.stringify(alertDoc()),ts:Date.now()}).catch(e=>console.warn('alertas',e))}catch(e){console.warn('alertas',e)}},1500)
+}
+
+/* ---------- Gráficos y calendario económico: widgets gratuitos de TradingView ----------
+   Son para mirar. Se abren en una hoja aparte (fuera de #app, para que render() no los recargue), se cargan
+   recién al tocarlos, y no leen ni escriben nada de la Mesa. */
+const TVX={};
+Object.entries({NASDAQ:'ASML META NVDA MU RKLB CEG ISRG ASTS IREN MSFT MELI AVGO AMD ADI TXN ARM ALAB AMAT LRCX KLAC SMH CRWV NBIS PLTR CRWD PANW VRTX AMGN TEM RIOT HUT IBIT ETHA IBB SATL TLN QQQ AAPL AMZN GOOGL GOOG TSLA NFLX INTC QCOM ADBE',
+  NYSE:'TSM ANET NOW SNOW ORCL LMT RTX GE VST OKLO CCJ NXE GEV LLY VIST YPF',AMEX:'GLD URA SPY'}).forEach(([x,l])=>l.split(' ').forEach(t=>TVX[t]=x));
+const ICO='<svg viewBox="0 0 12 12" fill="currentColor" aria-hidden="true"><path d="M2.5 1h1v2H5v5H3.500v3h-1V8H1V3h1.500zM8.500 0h1v3H11v5H9.500v2h-1V8H7V3h1.500z"/></svg>';
+function isCri(sym){return sym in CG||S.positions.concat(S.movs).some(x=>x.sym===sym&&x.kind==='cripto')}
+/* us=1: el ticker ya es el de EE.UU. (watchlists). Sin símbolo posible devuelve null y el ticker queda sin gráfico */
+function tvSym(sym,us){
+  if(!us&&isCri(sym))return/^[A-Z0-9]{2,10}$/.test(sym)&&!/^(USDT|USDC|FDUSD|DAI)$/.test(sym)?'BINANCE:'+sym+'USDT':null;
+  const t=us?sym:usTicker(sym);return t&&/^[A-Z0-9.]{1,8}$/.test(t)?(TVX[t]?TVX[t]+':':'')+t:null}
+function tk(sym,us){return tvSym(sym,us)?`<button class="tk" data-s="${esc(sym)}" onclick="openChart(this.dataset.s${us?',1':''})" aria-label="Ver gráfico de ${esc(sym)}">${esc(sym)}${ICO}</button>`:`<b>${esc(sym)}</b>`}
+let SHN=0,SHF=null;
+function openSheet(title,sub,foot,src,cfg,url){
+  const g=id=>document.getElementById(id),n=++SHN,box=g('shB');if(!g('sheet').classList.contains('on'))SHF=document.activeElement;
+  g('shT').innerHTML=title;g('shS').innerHTML=sub;g('shF').innerHTML=foot;
+  box.innerHTML='<div class="msg">Cargando…</div><div class="tradingview-widget-container" style="position:relative;height:100%;width:100%"><div class="tradingview-widget-container__widget" style="height:100%;width:100%"></div></div>';
+  const fail=()=>{if(n===SHN&&!box.querySelector('iframe'))box.innerHTML=`<div class="msg"><div>No pude cargar TradingView. Revisá la conexión y probá de nuevo.<br><br><a href="${url}" target="_blank" rel="noopener">Abrirlo en TradingView</a></div></div>`};
+  const s=document.createElement('script');s.async=true;s.src='https://s3.tradingview.com/external-embedding/'+src;s.textContent=JSON.stringify(cfg);s.onerror=fail;setTimeout(fail,15000);
+  box.lastChild.appendChild(s);
+  g('sheet').classList.add('on');document.body.style.overflow='hidden';g('shX').focus()
+}
+function closeSheet(){SHN++;document.getElementById('sheet').classList.remove('on');document.getElementById('shB').innerHTML='';document.body.style.overflow='';if(SHF&&SHF.isConnected)SHF.focus({preventScroll:true});SHF=null}
+if(document.addEventListener)document.addEventListener('keydown',e=>{if(e.key==='Escape'&&document.getElementById('sheet').classList.contains('on'))closeSheet()});
+function openChart(sym,us){
+  const v=tvSym(sym,us);if(!v)return;const cri=!us&&isCri(sym),t=us?sym:usTicker(sym),x=us?M.tech[sym]:T(sym);
+  const url='https://www.tradingview.com/symbols/'+encodeURIComponent(v.replace(':','-'))+'/';
+  const sub=x&&x.dist!=null?`${semDot(x)}${pct(x.dist)} contra su media de 200${cri||t!==sym?' (con '+esc(t)+')':''}`:'La Mesa no tiene datos de su media de 200';
+  const foot=(cri?`Precio en dólares en Binance.`:`Es la acción en EE.UU., en dólares${t!==sym?' ('+esc(t)+')':''}: ${us?'':'no es el precio en pesos de tu broker. '}Puede venir con 15 minutos de demora.`)+` Línea naranja: media de 200. <a href="${url}" target="_blank" rel="noopener nofollow">Gráfico de ${esc(v.split(':').pop())}</a> por TradingView.`;
+  openSheet(esc(sym),sub,foot,'embed-widget-advanced-chart.js',{autosize:true,symbol:v,interval:'D',timezone:'America/Argentina/Buenos_Aires',theme:'dark',style:'1',locale:'es',backgroundColor:'#0b0f14',gridColor:'rgba(35,45,58,0.6)',hide_side_toolbar:true,allow_symbol_change:false,withdateranges:true,save_image:false,calendar:false,
+    studies:[{id:'MAExp@tv-basicstudies',inputs:{length:200}},{id:'RSI@tv-basicstudies',inputs:{length:14}}],support_host:'https://www.tradingview.com'},url)
+}
+function openCal(){
+  const url='https://www.tradingview.com/economic-calendar/';
+  openSheet('Calendario económico','Tasas, inflación, empleo y otros datos de EE.UU.',`Las barritas marcan la importancia de cada dato. La hora es la de tu dispositivo. <a href="${url}" target="_blank" rel="noopener nofollow">Calendario económico</a> por TradingView.`,
+    'embed-widget-events.js',{width:'100%',height:'100%',colorTheme:'dark',isTransparent:true,locale:'es',countryFilter:'us',importanceFilter:'0,1'},url)
 }
 
 /* ---------- Arranque ---------- */
