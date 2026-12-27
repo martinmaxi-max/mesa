@@ -986,8 +986,8 @@ function alertPush(){
    Son para mirar. Se abren en una hoja aparte (fuera de #app, para que render() no los recargue), se cargan
    recién al tocarlos, y no leen ni escriben nada de la Mesa. */
 const TVX={};
-Object.entries({NASDAQ:'ASML META NVDA MU RKLB CEG ISRG ASTS IREN MSFT MELI AVGO AMD ADI TXN ARM ALAB AMAT LRCX KLAC SMH CRWV NBIS PLTR CRWD PANW VRTX AMGN TEM RIOT HUT IBIT ETHA IBB SATL TLN QQQ AAPL AMZN GOOGL GOOG TSLA NFLX INTC QCOM ADBE',
-  NYSE:'TSM ANET NOW SNOW ORCL LMT RTX GE VST OKLO CCJ NXE GEV LLY VIST YPF',AMEX:'GLD URA SPY'}).forEach(([x,l])=>l.split(' ').forEach(t=>TVX[t]=x));
+Object.entries({NASDAQ:'ASML META NVDA MU RKLB CEG ISRG ASTS IREN MSFT MELI AVGO AMD ADI TXN ARM ALAB AMAT LRCX KLAC SMH CRWV NBIS PLTR CRWD PANW VRTX AMGN TEM RIOT HUT IBIT ETHA IBB SATL SPCX TLN QQQ AAPL AMZN GOOGL GOOG TSLA NFLX INTC QCOM ADBE',
+  NYSE:'TSM ANET NOW SNOW ORCL LMT RTX GE VST OKLO CCJ NXE GEV LLY VIST YPF',AMEX:'GLD URA SPY',CBOE:'IGV ITA'}).forEach(([x,l])=>l.split(' ').forEach(t=>TVX[t]=x));
 const ICO='<svg viewBox="0 0 12 12" fill="currentColor" aria-hidden="true"><path d="M2.5 1h1v2H5v5H3.500v3h-1V8H1V3h1.500zM8.500 0h1v3H11v5H9.500v2h-1V8H7V3h1.500z"/></svg>';
 function isCri(sym){return sym in CG||S.positions.concat(S.movs).some(x=>x.sym===sym&&x.kind==='cripto')}
 /* us=1: el ticker ya es el de EE.UU. (watchlists). Sin símbolo posible devuelve null y el ticker queda sin gráfico */
@@ -1003,6 +1003,7 @@ function openSheet(title,sub,foot,src,cfg,url){
   const fail=()=>{if(n===SHN&&!box.querySelector('iframe'))box.innerHTML=`<div class="msg"><div>No pude cargar TradingView. Revisá la conexión y probá de nuevo.<br><br><a href="${url}" target="_blank" rel="noopener">Abrirlo en TradingView</a></div></div>`};
   const s=document.createElement('script');s.async=true;s.src='https://s3.tradingview.com/external-embedding/'+src;s.textContent=JSON.stringify(cfg);s.onerror=fail;setTimeout(fail,15000);
   box.lastChild.appendChild(s);
+  s.onload=()=>{const f=n===SHN&&box.querySelector('iframe');if(f)f.addEventListener('load',()=>{const m=box.querySelector('.msg');if(m)m.remove()})};
   g('sheet').classList.add('on');document.body.style.overflow='hidden';g('shX').focus()
 }
 function closeSheet(){SHN++;document.getElementById('sheet').classList.remove('on');document.getElementById('shB').innerHTML='';document.body.style.overflow='';if(SHF&&SHF.isConnected)SHF.focus({preventScroll:true});SHF=null}
@@ -1011,13 +1012,13 @@ function openChart(sym,us){
   const v=tvSym(sym,us);if(!v)return;const cri=!us&&isCri(sym),t=us?sym:usTicker(sym),x=us?M.tech[sym]:T(sym);
   const url='https://www.tradingview.com/symbols/'+encodeURIComponent(v.replace(':','-'))+'/';
   const sub=x&&x.dist!=null?`${semDot(x)}${pct(x.dist)} contra su media de 200${cri||t!==sym?' (con '+esc(t)+')':''}`:'La Mesa no tiene datos de su media de 200';
-  const foot=(cri?`Precio en dólares en Binance.`:`Es la acción en EE.UU., en dólares${t!==sym?' ('+esc(t)+')':''}: ${us?'':'no es el precio en pesos de tu broker. '}Puede venir con 15 minutos de demora.`)+` Línea naranja: media de 200. <a href="${url}" target="_blank" rel="noopener nofollow">Gráfico de ${esc(v.split(':').pop())}</a> por TradingView.`;
+  const foot=(cri?`Precio en dólares en Binance.`:`Es la acción en EE.UU., en dólares${t!==sym?' ('+esc(t)+')':''}: ${us?'':'no es el precio en pesos de tu broker. '}Puede venir con 15 minutos de demora.`)+` La línea celeste es la media de 200; abajo, el RSI. <a href="${url}" target="_blank" rel="noopener nofollow">Gráfico de ${esc(v.split(':').pop())}</a> por TradingView.`;
   openSheet(esc(sym),sub,foot,'embed-widget-advanced-chart.js',{autosize:true,symbol:v,interval:'D',timezone:'America/Argentina/Buenos_Aires',theme:'dark',style:'1',locale:'es',backgroundColor:'#0b0f14',gridColor:'rgba(35,45,58,0.6)',hide_side_toolbar:true,allow_symbol_change:false,withdateranges:true,save_image:false,calendar:false,
     studies:[{id:'MAExp@tv-basicstudies',inputs:{length:200}},{id:'RSI@tv-basicstudies',inputs:{length:14}}],support_host:'https://www.tradingview.com'},url)
 }
 function openCal(){
   const url='https://www.tradingview.com/economic-calendar/';
-  openSheet('Calendario económico','Tasas, inflación, empleo y otros datos de EE.UU.',`Las barritas marcan la importancia de cada dato. La hora es la de tu dispositivo. <a href="${url}" target="_blank" rel="noopener nofollow">Calendario económico</a> por TradingView.`,
+  openSheet('Calendario económico','Tasas, inflación, empleo y otros datos de EE.UU.',`P es lo previsto y A, el dato anterior. CPI es inflación; Non-Farm Payrolls y Jobless, empleo; Fed Funds, la tasa. La hora es la de tu dispositivo. <a href="${url}" target="_blank" rel="noopener nofollow">Calendario económico</a> por TradingView.`,
     'embed-widget-events.js',{width:'100%',height:'100%',colorTheme:'dark',isTransparent:true,locale:'es',countryFilter:'us',importanceFilter:'0,1'},url)
 }
 
