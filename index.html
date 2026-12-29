@@ -544,7 +544,7 @@ async function pastePrev(){
     if(type==='venta'){if((have[id]||0)<qty-1e-9){r.err='no tenés esa cantidad en '+broker+' (hay '+num(have[id]||0,kind==='cripto'?4:0)+')';continue}have[id]-=qty}else have[id]=(have[id]||0)+qty;
   }
   PASTE.rows=rows;PASTE.msg='';render()}
-function pasteAdd(){const R=PASTE.rows;if(!R){alert('Tocá Revisar primero');return}if(R.some(r=>r.err)){alert('Hay líneas con error');return}const ok=R.filter(r=>!r.dup).map(r=>r.mov);if(!ok.length)return;S.movs.push(...ok);save();PASTE={text:'',rows:null,msg:''};MVIEW='lista';render()}
+function pasteAdd(){const R=PASTE.rows;if(!R){alert('Tocá Revisar primero');return}if(R.some(r=>r.err)){alert('Hay líneas con error');return}const ok=R.filter(r=>!r.dup).map(r=>r.mov);if(!ok.length)return;const td=tradeDup(ok);if(td.length&&!confirm(td.map(m=>m.sym).join(', ')+': ya está anotada en Trading. Si la cargás acá también, se suma al largo plazo. ¿Cargarla igual?'))return;S.movs.push(...ok);save();PASTE={text:'',rows:null,msg:''};MVIEW='lista';render()}
 function delMov(id){const m=S.movs.find(x=>x.id===id);if(!confirm('¿Borrar este movimiento'+(m?.rotId?' (y su par de rotación)':'')+'?'))return;S.movs=S.movs.filter(x=>x.id!==id&&!(m.rotId&&x.rotId===m.rotId));save();render()}
 function rotations(){const g={};S.movs.filter(m=>m.rotId).forEach(m=>{(g[m.rotId]=g[m.rotId]||{})[m.type]=m});
   return Object.values(g).filter(x=>x.venta&&x.compra).map(({venta:a,compra:b})=>{const bp=x=>x.kind==='cripto'?x.pxUsd:movArs(x);const pa={kind:a.kind,sym:a.sym,basePx:bp(a)},pb={kind:b.kind,sym:b.sym,basePx:bp(b)};return{date:a.date,from:a.sym,to:b.sym,now:b.qty*priceUsd(pb),alt:a.qty*priceUsd(pa)}})}
@@ -638,8 +638,9 @@ function tradeStats(){const tr=S.trading;const closed=tr.trades.filter(t=>t.exit
 function tPnl(t,cur){const x=t.exit!=null?t.exit:cur;if(x==null)return{usd:null,r:null};const c=t.cur==='ARS'?(t.ccl||ccl()):1;const gross=(x-t.entry)*t.qty/c;const fees=(t.entry+x)*t.qty/c*(S.trading.fee/100);const usd=gross-fees;const risk=(t.entry-t.stop)*t.qty/c;return{usd,r:risk>0?usd/risk:null}}
 function curPx(t){if(t.cur==='USD'){const u=M.usa[t.sym]?.c;const id=CG[t.sym];return u||(id&&M.cg[id]?.usd)||null}const l=M.ced[t.sym]||M.stk[t.sym];return l?.c||null}
 function rTrading(){const tr=S.trading,st=tradeStats();const riskUsd=st.cap*tr.riskPct/100;
-  const seg=`<div class="seg">${[['bolsillo','Bolsillo'],['sim','Simulador']].map(([k,l])=>`<button class="${TVIEW===k?'on':''}" onclick="TVIEW='${k}';localSet('mesa27_tview','${k}');render()">${l}</button>`).join('')}</div>`;
+  const seg=`<div class="seg">${[['lista','Lista'],['bolsillo','Bolsillo'],['sim','Simulador']].map(([k,l])=>`<button class="${TVIEW===k?'on':''}" onclick="TVIEW='${k}';localSet('mesa27_tview','${k}');render()">${l}</button>`).join('')}</div>`;
   if(TVIEW==='sim')return seg+rSim();
+  if(TVIEW==='lista')return seg+rLista();
   return seg+`<div class="card"><h2>Bolsillo de trading <small>separado del largo plazo</small></h2>
   <div class="grid"><div class="kpi"><div class="l">Capital</div><div class="v ${cls(st.cap-tr.capital)}">${usd(st.cap)}</div></div><div class="kpi"><div class="l">Riesgo por trade</div><div class="v">${usd(riskUsd)}</div></div><div class="kpi"><div class="l">Abiertas</div><div class="v ${st.open.length>=tr.maxPos?'r':''}">${st.open.length}/${tr.maxPos}</div></div><div class="kpi"><div class="l">Caída máx.</div><div class="v ${st.dd>.1?'r':''}">${st.dd>0?pct(-st.dd):'0%'}</div></div></div>
   ${st.paused?`<div class="al r" style="margin-top:10px"><b>PAUSA</b>: el capital tocó el piso de ${usd(tr.floor)}. Un mes sin operar y revisar el diario.</div>`:''}
@@ -649,7 +650,7 @@ function rTrading(){const tr=S.trading,st=tradeStats();const riskUsd=st.cap*tr.r
   <div id="cOut" class="s mut">Cargá entrada y stop.</div>
   <button class="btn" style="margin-top:8px" onclick="openTrade()">Abrir trade con esto</button>
   </div>
-  <div class="card"><h2>Abiertas</h2>${st.open.length?`<div class="tw"><table><tr><th>Ticker</th><th>Cant.</th><th>Entrada</th><th>Stop</th><th>Actual</th><th>Resultado</th><th></th></tr>${st.open.map(t=>{const c=curPx(t),p=tPnl(t,c);const hit=c!=null&&c<=t.stop;return`<tr><td>${tk(t.sym)}<div class="xs mut">${t.date.slice(5)}</div></td><td>${num(t.qty)}</td><td>${num(t.entry,2)}</td><td class="${hit?'r':''}">${num(t.stop,2)}${hit?' ⚠':''}</td><td>${c!=null?num(c,2):'—'}</td><td class="${cls(p.usd)}">${p.usd!=null?usd(p.usd)+' · '+num(p.r,1)+'R':'—'}</td><td><button class="btn sec sm" onclick="closeTrade('${t.id}')">Cerrar</button></td></tr>`}).join('')}</table></div>`:'<div class="mut s">Ninguna.</div>'}</div>
+  <div class="card"><h2>Abiertas</h2>${st.open.length?`<div class="tw"><table><tr><th>Ticker</th><th>Cant.</th><th>Entrada</th><th>Stop</th><th>Actual</th><th>Resultado</th><th></th></tr>${st.open.map(t=>{const c=curPx(t),p=tPnl(t,c);const hit=c!=null&&c<=t.stop;return`<tr><td>${tk(t.sym)}<span class="tag hot">TRADING</span><div class="xs mut">${t.date.slice(5)}${lpQty(t.sym).t?' · largo plazo aparte: '+num(lpQty(t.sym).t):''}</div></td><td>${num(t.qty)}</td><td>${num(t.entry,2)}</td><td class="${hit?'r':''}">${num(t.stop,2)}${hit?' ⚠':''}</td><td>${c!=null?num(c,2):'—'}</td><td class="${cls(p.usd)}">${p.usd!=null?usd(p.usd)+' · '+num(p.r,1)+'R':'—'}</td><td><button class="btn sec sm" onclick="closeTrade('${t.id}')">Cerrar</button></td></tr>`}).join('')}</table></div>`:'<div class="mut s">Ninguna.</div>'}</div>
   <div class="card"><h2>Diario <small>¿la timba suma?</small></h2>
   <div class="grid"><div class="kpi"><div class="l">Trades cerrados</div><div class="v">${st.n}</div></div><div class="kpi"><div class="l">% aciertos</div><div class="v">${st.win!=null?num(st.win*100,0)+'%':'—'}</div></div><div class="kpi"><div class="l">Ganancia prom.</div><div class="v g">${st.avgW!=null?num(st.avgW,2)+'R':'—'}</div></div><div class="kpi"><div class="l">Pérdida prom.</div><div class="v r">${st.avgL!=null?num(st.avgL,2)+'R':'—'}</div></div><div class="kpi"><div class="l">Expectativa</div><div class="v ${cls(st.exp)}">${st.exp!=null?num(st.exp,2)+'R':'—'}</div></div><div class="kpi"><div class="l">Resultado neto</div><div class="v ${cls(st.cap-tr.capital)}">${usd(st.cap-tr.capital)}</div></div></div>
   <p class="help">R = cuántas veces lo que arriesgaste. Expectativa positiva después de 20–30 trades = el sistema funciona. Todo neto de ${tr.fee}% de comisión por punta.</p>
@@ -666,7 +667,117 @@ function calc(){const g=id=>+document.getElementById(id).value;const e=g('cE'),s
   return{q,e,s,t,u}}
 function openTrade(){const r=calc();const sym=document.getElementById('cS').value.trim().toUpperCase();if(!r||!sym||r.q<1){alert('Completá ticker, entrada y stop');return}const st=tradeStats();if(st.paused){alert('El bolsillo está en pausa.');return}if(st.open.length>=S.trading.maxPos&&!confirm('Ya tenés el máximo de posiciones. ¿Abrir igual?'))return;
   S.trading.trades.push({id:'t'+Date.now(),sym,date:today(),entry:r.e,stop:r.s,target:r.t||null,qty:r.q,cur:r.u,ccl:ccl(),exit:null});save();render()}
-function closeTrade(id){const t=S.trading.trades.find(x=>x.id===id);const c=curPx(t);const v=prompt('Precio de salida '+t.sym+' ('+t.cur+')',c||'');if(v==null||!(+v>0))return;const n=prompt('Nota (qué salió bien/mal)','')||'';t.exit=+v;t.exitDate=today();t.note=n;save();render()}
+function closeTrade(id){const t=S.trading.trades.find(x=>x.id===id);const c=curPx(t);const v=prompt(lpSell(t)+'\n\nPrecio de salida '+t.sym+' ('+t.cur+')',c||'');if(v==null||!(+v>0))return;const n=prompt('Nota (qué salió bien/mal)','')||'';t.exit=+v;t.exitDate=today();t.note=n;save();render()}
+
+/* ---------- Lista de trading: la regla semanal del plan, solo para mirar ----------
+   Ordena el abanico (trading.json) por fuerza de 6 meses con cierres de EE.UU. y marca qué entra, qué está cerca y qué no.
+   Usa la media SIMPLE de 200 (la del plan), no la exponencial del resto de la Mesa. No manda órdenes ni toca la cartera. */
+const LKEY='mesa27_lst_',LTOP=10,LSALE=25,LCAPW=0.20,LSEC=2,LATR=3;
+let LCFG=null,LH={},LBUSY=false,LERR='',LFORM=null,LDAY='',LDONE=0;
+function nySes(now=new Date()){
+  const p={};new Intl.DateTimeFormat('en-US',{timeZone:'America/New_York',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).formatToParts(now).forEach(x=>p[x.type]=x.value);
+  const d=new Date(Date.UTC(+p.year,+p.month-1,+p.day)),m=+p.hour*60+ +p.minute;
+  const wd=()=>d.getUTCDay();if(wd()===0||wd()===6||m<570){do d.setUTCDate(d.getUTCDate()-1);while(wd()===0||wd()===6)}
+  const f=d.toISOString().slice(0,10),hoy=`${p.year}-${p.month}-${p.day}`;return{f,open:f===hoy&&m>=570&&m<960,fri:wd()===5}
+}
+async function lHist(t){
+  const k=LKEY+t;try{const c=JSON.parse(localGet(k));if(c&&c.d===today())return c}catch(e){}
+  try{const j=await getJ(D912+'/historical/usa_stocks/'+encodeURIComponent(t),20000);if(!Array.isArray(j.prices)||!Array.isArray(j.dates))return null;
+    const n=j.prices.length,o={d:today(),f:String(j.dates[n-1]).slice(0,10),n,c:j.prices.slice(-260).map(x=>+(+x).toPrecision(7))};localSet(k,JSON.stringify(o));return o
+  }catch(e){try{return JSON.parse(localGet(k))}catch(_){return null}}
+}
+async function listaLoad(force){
+  if(LBUSY)return;LBUSY=true;LERR='';LDONE=0;LDAY=today();
+  if(force)Object.keys(localStorage).filter(k=>k.startsWith(LKEY)).forEach(k=>localStorage.removeItem(k));
+  const show=()=>{if(TAB==='trading'&&TVIEW==='lista'&&!document.querySelector('input:focus,select:focus,textarea:focus'))render()};show();
+  try{
+    LCFG=await getJ('trading.json?d='+Date.now());
+    const l=['SPY',...LCFG.papeles.map(p=>p.t)];let i=0;
+    const paint=()=>{const e=document.getElementById('lProg');if(e)e.textContent=`Revisando ${LDONE} de ${l.length} papeles…`};
+    await Promise.all(Array.from({length:6},async()=>{while(i<l.length){const t=l[i++];const h=await lHist(t);if(h)LH[t]=h;LDONE++;if(LDONE%5===0)paint()}}));
+    if(!LH.SPY)LERR='No pude traer los precios. Probá de nuevo en un rato.'
+  }catch(e){console.warn('lista',e);LERR='No pude traer la lista. Revisá la conexión y probá de nuevo.'}
+  LBUSY=false;show()
+}
+function listaAuto(){if(!LBUSY&&LDAY!==today())listaLoad()}
+/* cierres + el precio de hoy, si el historial todavía no lo trae */
+function lSer(t,add,ref){const h=LH[t];if(!h||!h.c)return null;if(h.f!==ref)return{c:h.c,n:h.n,viejo:h.f};const l=M.usa[t];if(!add)return{c:h.c,n:h.n};return l&&l.c>0?{c:h.c.concat([l.c]),n:h.n+1}:{c:h.c,n:h.n,viejo:h.f}}
+function lMean(a){return a.reduce((x,y)=>x+y,0)/a.length}
+function listaCalc(){
+  if(!LCFG||!LH.SPY)return null;
+  const ses=nySes(),ref=LH.SPY.f,last=LH.SPY.c.at(-1),sl=M.usa.SPY&&M.usa.SPY.c,add=ses.f>ref&&sl>0&&Math.abs(sl/last-1)>1e-6;
+  const fecha=add?ses.f:ref,spy=lSer('SPY',add,ref).c,sma=lMean(spy.slice(-200)),mk={px:spy.at(-1),sma,open:spy.at(-1)>sma};
+  const exact=Math.abs(new Date(fecha)-new Date(LCFG.fecha))<=7*864e5,falta=[];
+  const rows=LCFG.papeles.map(p=>{const s=lSer(p.t,add,ref);if(!s||s.c.length<220){falta.push(p.s);return null}
+    const c=s.c,px=c.at(-1),m=lMean(c.slice(-200)),m20=lMean(c.slice(-220,-20));let d=0;for(let i=c.length-20;i<c.length;i++)d+=Math.abs(c[i]-c[i-1]);
+    const atr=exact&&p.atr?p.atr:p.k*d/20;return{...p,px,sma:m,trend:px>m&&m>m20,abajo:!(px>m),m6:px/c.at(-127)-1,stop:px-LATR*atr,dist:LATR*atr,viejo:s.viejo||null}}).filter(Boolean).sort((a,b)=>b.m6-a.m6);
+  rows.forEach((r,i)=>r.rk=i+1);
+  const tr=S.trading,st=tradeStats(),sale=t=>{const x=rows.find(y=>y.s===t.sym);return!!x&&((t.stopUs&&x.px<=t.stopUs)||x.rk>LSALE)},queda=st.open.filter(t=>!sale(t)),q=st.open.map(t=>t.sym),sec=queda.map(t=>(LCFG.papeles.find(p=>p.s===t.sym)||{}).sec);
+  let libre=st.cap-queda.reduce((a,t)=>a+t.entry*t.qty/(t.cur==='ARS'?(t.ccl||ccl()):1),0),n=queda.length;const corte=rows[LTOP-1]?rows[LTOP-1].m6:0;
+  rows.forEach(r=>{
+    const u=r.px/r.ratio,full=Math.max(0,Math.floor(Math.min(st.cap*tr.riskPct/100/(r.dist/r.ratio),st.cap*LCAPW/u)));r.qty=full;r.cost=full*u;
+    if(q.includes(r.s))r.est='tenes';
+    else if(r.rk<=LTOP&&r.trend){if(n<tr.maxPos&&sec.filter(x=>x===r.sec).length<LSEC&&full>0&&r.cost<=libre*1.02){r.est='entra';n++;sec.push(r.sec);libre-=r.cost}else{r.est='espera';r.why=sec.filter(x=>x===r.sec).length>=LSEC?`ya hay ${LSEC} de ${r.sec}`:n>=tr.maxPos?`ya hay ${tr.maxPos} papeles`:'no alcanza la plata libre'}}
+    else if(r.rk<=2*LTOP&&r.trend){r.est='cerca';r.lvl=r.px/(1+r.m6)*(1+corte)}
+    else{r.est='no';r.why=r.trend?'hay 20 más fuertes':r.abajo?'está abajo de su media de 200':'su media de 200 viene bajando'}
+  });
+  return{rows,mk,fecha,ses,exact,falta,st}
+}
+/* lo que hay de ese papel a largo plazo: sale de la cartera, que no incluye los trades */
+function lpQty(sym){const o={t:0,iol:0};holdings().filter(h=>h.sym===sym&&h.kind!=='cripto').forEach(h=>{o.t+=h.qty;if(h.broker==='IOL')o.iol+=h.qty});return o}
+function lpTxt(t){const l=lpQty(t.sym);if(!l.t)return'De este papel no tenés nada a largo plazo.';
+  return`<b>${num(t.qty)} de trading</b> y <b>${num(l.t)} de largo plazo</b>, por separado.`+(l.iol?` En IOL las vas a ver juntas: ${num(l.iol+t.qty)}.`:'')}
+function lpSell(t){const l=lpQty(t.sym);return`Vendé ${num(t.qty)}.`+(l.iol?` En IOL te tienen que quedar ${num(l.iol)}, que son las de largo plazo.`:l.t?` Las ${num(l.t)} de largo plazo están en otro broker y no se tocan.`:' No te queda ninguna.')}
+function lTrade(t,L){
+  const r=L&&L.rows.find(x=>x.s===t.sym),px=r?r.px:null,stp=t.stopUs||null;let msg='',c='';
+  if(px!=null&&stp&&px<=stp){msg=`VENDER en la próxima rueda: ${L.ses.open?'está':'cerró'} en ${usd(px,2)}, abajo del stop.`;c='r'}
+  else if(!stp&&curPx(t)!=null&&curPx(t)<=t.stop){msg='VENDER en la próxima rueda: tocó el stop.';c='r'}
+  else if(r&&r.rk>LSALE){msg=`Perdió fuerza: está en el puesto ${r.rk}. Si cierra la semana así, se vende.`;c='y'}
+  else if(r){msg=`Se mantiene: puesto ${r.rk} de ${L.rows.length}.`;c='g'}
+  else msg='Este papel no está en el abanico: seguilo con su stop.';
+  return`<div class="rc"><div class="rh"><div>${tk(t.sym)}<span class="tag hot">TRADING</span></div><div class="mut xs">${px!=null?usd(px,2):''}</div></div>
+  <div class="s ${c}"><b>${msg}</b></div><div class="s">${lpTxt(t)}</div>
+  <div class="s mut">Compra ${t.date.slice(8,10)}/${t.date.slice(5,7)} a ${t.cur==='ARS'?ars(t.entry):usd(t.entry,2)} · stop ${stp?usd(stp,2)+' en Nueva York':t.cur==='ARS'?ars(t.stop):usd(t.stop,2)}</div>
+  ${c==='r'||c==='y'?`<div class="s">${lpSell(t)}</div>`:''}</div>`
+}
+function lRow(r,L){
+  const mk=L.mk.open,l=M.ced[r.s],lp=lpQty(r.s).t,ap=L.exact?'':'aprox. ';
+  const T={entra:mk?'<span class="tag hot">ENTRA</span>':'<span class="tag warn">entra si abre el filtro</span>',espera:'<span class="tag">cumple, sin lugar</span>',cerca:'<span class="tag warn">CERCA</span>',no:'<span class="tag">NO</span>',tenes:'<span class="tag hot">TRADING</span>'}[r.est];
+  const nivel=r.est==='entra'||r.est==='espera';
+  return`<div class="rc"><div class="rh"><div><span class="mut xs">${r.rk}.</span> ${tk(r.s)}${T}${r.vol<200?'<span class="tag warn">poco volumen</span>':''}${lp?'<span class="tag">largo plazo</span>':''}</div><div class="mut xs" style="text-align:right">${usd(r.px,2)}${l&&l.c>0?'<br>'+ars(l.c):''}</div></div>
+  <div class="s"><span class="${cls(r.m6)}">${pct(r.m6,0)} en 6 meses</span> · <span class="mut">${esc(r.sec)}</span></div>
+  ${nivel?`<div class="s"><b>${num(r.qty)} CEDEARs</b> (unos ${usd(r.cost)}) · stop ${ap}${usd(r.stop,2)} (${pct(r.stop/r.px-1)})</div>`:''}
+  ${r.est==='espera'?`<div class="s mut">No se compra: ${esc(r.why)}.</div>`:r.est==='cerca'?`<div class="s">Entraría entre los 10 si pasa de ${usd(r.lvl,2)} (${pct(r.lvl/r.px-1)}).</div>`:''}
+  ${nivel&&lp?`<div class="s mut">Ya tenés ${num(lp)} a largo plazo: esta compra iría aparte.</div>`:''}
+  ${r.viejo?`<div class="s y">Precio del ${r.viejo.slice(8,10)}/${r.viejo.slice(5,7)}, falta el último.</div>`:''}
+  ${r.est==='entra'&&mk&&!L.st.paused?(LFORM===r.s?lForm(r):`<div class="ra"><button class="btn sec sm" onclick="LFORM='${r.s}';render()">Ya la compré: anotarla</button></div>`):''}</div>`
+}
+function lForm(r){const l=M.ced[r.s];return`<div class="f" style="margin-top:8px"><div><label>Fecha</label><input id="lF" type="date" value="${today()}"></div><div><label>Cantidad</label><input id="lQ" type="number" step="1" value="${r.qty}"></div><div><label>Precio pagado ARS</label><input id="lP" type="number" step="any" value="${l&&l.c>0?l.c:''}"></div><div><label>Acción en NY US$</label><input id="lU" type="number" step="any" value="${r.px.toFixed(2)}" oninput="document.getElementById('lS').value=(this.value-${r.dist.toFixed(4)}).toFixed(2)"></div><div><label>Stop US$</label><input id="lS" type="number" step="any" value="${r.stop.toFixed(2)}"></div></div>
+  <p class="help">Si el aviso te dio otro stop, poné ese. Queda anotada solo acá, con la etiqueta TRADING. No la cargues también en Movimientos.</p>
+  <div class="ra"><button class="btn sm" onclick="lSave('${r.s}')">Anotar en Trading</button><button class="btn sec sm" onclick="LFORM=null;render()">Cancelar</button></div>`}
+function lSave(sym){const g=i=>document.getElementById(i).value,q=Math.floor(+g('lQ')),p=+g('lP'),u=+g('lU'),s=+g('lS'),d=g('lF');
+  if(!(q>0&&p>0&&u>0&&s>0&&s<u&&/^\d{4}-\d{2}-\d{2}$/.test(d))){alert('Revisá los datos: el stop tiene que ser menor que el precio de la acción.');return}
+  if(S.trading.trades.some(t=>t.exit==null&&t.sym===sym)&&!confirm('Ya tenés '+sym+' abierto en Trading. ¿Anotar otra compra?'))return;
+  S.trading.trades.push({id:'t'+Date.now(),sym,date:d,entry:p,stop:Math.round(p*s/u*100)/100,target:null,qty:q,cur:'ARS',ccl:ccl(),exit:null,us:u,stopUs:s});LFORM=null;save();render()}
+/* si pega en Movimientos una operación que ya anotó en Trading, avisa: ahí sí se sumaría al largo plazo */
+function tradeDup(ms){return ms.filter(m=>m.kind!=='cripto'&&S.trading.trades.some(t=>t.sym===m.sym&&Math.abs(t.qty-m.qty)<1e-9&&(m.type==='compra'?t.date===m.date:t.exitDate===m.date)))}
+function rLista(){
+  setTimeout(listaAuto,0);
+  if(LBUSY)return`<div class="card"><h2>Lista de trading</h2><div class="al b" id="lProg">Revisando papeles…</div><p class="help">La primera vez del día tarda un poco.</p></div>`;
+  const L=listaCalc();
+  if(!L)return`<div class="card"><h2>Lista de trading</h2><div class="mut s">${esc(LERR)||'Cargando…'}</div>${LERR?'<button class="btn sec" style="margin-top:10px" onclick="listaLoad()">Probar de nuevo</button>':''}</div>`;
+  const {rows,mk,st}=L,fd=L.fecha.slice(8,10)+'/'+L.fecha.slice(5,7),by=e=>rows.filter(r=>r.est===e),sec=(t,sm,a)=>a.length?`<div class="card"><h2>${t} <small>${sm}</small></h2>${a.map(r=>lRow(r,L)).join('')}</div>`:'';
+  const hold=st.open,e=by('entra'),w=by('espera'),c=by('cerca'),no=by('no');
+  return`<div class="card"><h2>Lista de trading <small>${L.ses.open?'mercado abierto':'cierre del'} ${fd}</small></h2>
+  <div class="al ${mk.open?'g':'r'}"><b>${mk.open?'Filtro abierto: se puede comprar.':'Filtro cerrado: hoy no se compra nada.'}</b> El S&P 500 (SPY) está en ${usd(mk.px,2)} y su media de 200 en ${usd(mk.sma,2)} (${pct(mk.px/mk.sma-1,2)}).</div>
+  ${st.paused?`<div class="al r"><b>Pausa:</b> el bolsillo tocó el piso de ${usd(S.trading.floor)}. Un mes sin comprar.</div>`:''}
+  <p class="help">Vale el cierre de la última rueda de la semana y se opera en la rueda siguiente. El resto de los días es solo una foto. La Mesa no manda órdenes: las cargás vos en IOL.</p></div>
+  <div class="card"><h2>Tus papeles de trading <small>${hold.length} de ${S.trading.maxPos}</small></h2>${hold.length?hold.map(t=>lTrade(t,L)).join(''):'<div class="mut s">Ninguno todavía.</div>'}${LFORM==='*'?`<div class="f" style="margin-top:8px"><div><label>Papel</label><select onchange="LFORM='*'+this.value;render()"><option value="">Elegí</option>${rows.map(r=>r.s).sort().map(x=>`<option>${esc(x)}</option>`).join('')}</select></div></div>`:LFORM&&LFORM[0]==='*'?`<div class="s" style="margin-top:8px"><b>${esc(LFORM.slice(1))}</b></div>`+lForm(rows.find(r=>'*'+r.s===LFORM)):`<div class="ra"><button class="btn sec sm" onclick="LFORM='*';render()">Anotar una compra</button></div>`}<p class="help">Van aparte: no se suman a la cartera, al precio promedio ni al total de la Mesa. Cuando vendas, cerralo en Bolsillo.</p></div>
+  ${sec(mk.open?'Entran':'Entrarían',`bolsillo de ${usd(st.cap)}`,e)}${sec('Cumplen, pero no hay lugar','máximo 5 papeles y 2 por rubro',w)}${sec('Cerca','puestos 11 a 20',c)}
+  <div class="card"><h2>No <small>${no.length} papeles</small></h2><details><summary>Ver todos</summary><div class="tw"><table><tr><th>Papel</th><th>US$</th><th>6 meses</th><th>Por qué no</th></tr>${no.map(r=>`<tr><td><span class="mut xs">${r.rk}.</span> ${tk(r.s)}</td><td>${num(r.px,2)}</td><td class="${cls(r.m6)}">${pct(r.m6,0)}</td><td class="xs mut" style="white-space:normal">${r.why}</td></tr>`).join('')}</table></div></details>
+  <p class="help">Afuera del abanico por operar menos de $100 millones por día: ${LCFG.afuera.slice().sort((a,b)=>b.vol-a.vol).map(x=>esc(x.s)).join(', ')}.</p>${L.falta.length?`<p class="help y">Hoy no pude revisar: ${L.falta.map(esc).join(', ')}.</p>`:''}</div>
+  <div class="card"><h2>¿Cómo se lee?</h2><div class="s"><b>Entra</b>: está entre los 10 más fuertes de 6 meses, arriba de su media de 200 y con la media subiendo.<br><b>Se vende</b>: si cierra abajo del stop, o si al cierre de la semana no está entre los 25 más fuertes. No hay objetivo de ganancia.<br><b>Cantidad</b>: arriesga ${num(S.trading.riskPct,1)}% del bolsillo hasta el stop y nunca pone más de 20% en un papel.<br><b>Poco volumen</b>: opera menos de $200 millones por día; conviene comprar con precio límite.<br>${L.exact?'':'<b>Stop aproximado</b>: puede diferir cerca de 1% del que trae el aviso semanal; vale el del aviso.<br>'}<span class="mut">Abanico revisado el ${LCFG.abanico.slice(8,10)}/${LCFG.abanico.slice(5,7)}/${LCFG.abanico.slice(0,4)}.</span></div><button class="btn sec sm" style="margin-top:10px" onclick="listaLoad(true)">Actualizar la lista</button></div>`
+}
 
 /* ---------- Ganancias y pérdidas realizadas: un renglón por cada venta, para siempre ---------- */
 function rGan(){
@@ -716,7 +827,7 @@ async function seedOps(){
 /* ---------- Simulador: prueba reglas de trading con historia real y las sigue con plata simulada ----------
    Precios: cierres diarios en US$ de la acción en EEUU (data912). La señal se calcula con el cierre de un día
    y la operación se simula al cierre del día siguiente, con comisión. No envía órdenes. */
-let TVIEW=localGet('mesa27_tview')||'bolsillo';
+let TVIEW=localGet('mesa27_tview')||'lista';
 let SIM={sym:'NVDA',strat:'sma',dir:'long',a:20,b:50,c:14,s2:'',a2:30,b2:60,c2:14,yrs:3,cap:10000,fee:null,busy:false,err:'',res:null};
 const SFULL={},SIMB={};let SIMBUSY=false;
 const SIM_NAME={sma:'Cruce de medias',rsi:'RSI',don:'Ruptura de canal',macd:'MACD',bol:'Bandas de Bollinger'};
@@ -927,7 +1038,7 @@ function rAjustes(){return`<div class="card"><h2>Caja por broker</h2>${Object.ke
   <div class="card"><h2>Investor Trust (US$, manual)</h2>${S.it.map((x,i)=>`<div class="f"><input value="${esc(x.n)}" onchange="S.it[${i}].n=this.value;save()"><input type="number" value="${x.usd}" onchange="S.it[${i}].usd=+this.value;save()"></div>`).join('')}</div>
   <div class="card"><h2>Mercado</h2><div class="f"><div><label>Dólar para valuar</label><select onchange="S.settings.fxMode=this.value;save();render()"><option value="mep"${S.settings.fxMode!=='ccl'?' selected':''}>MEP (recomendado)</option><option value="ccl"${S.settings.fxMode==='ccl'?' selected':''}>CCL</option></select></div><div><label>Dólar manual (vacío = automático)</label><input value="${esc(S.settings.cclManual)}" onchange="S.settings.cclManual=this.value;save();render()"></div></div>
   <label>Proxies para técnicos (ticker=EEUU; vacío = sin datos)</label><input value="${Object.entries(S.settings.proxies).map(([k,v])=>k+'='+v).join(', ')}" onchange="S.settings.proxies=Object.fromEntries(this.value.split(',').map(s=>s.trim()).filter(Boolean).map(s=>s.split('=').map(x=>x.trim())));save();refreshTech()">
-  <p class="help">Versión 3.0 · base 7/12/2026 · Estado: MEP ${M.status.mep?'✓':'✗'} · CCL ${M.status.ccl?'✓':'✗'} · CEDEARs ${M.status.ced?'✓':'✗'} · cripto ${M.status.cg?'✓':'✗'} · técnicos ${M.status.hist||0} tickers</p>
+  <p class="help">Versión 3.1 · base 7/12/2026 · Estado: MEP ${M.status.mep?'✓':'✗'} · CCL ${M.status.ccl?'✓':'✗'} · CEDEARs ${M.status.ced?'✓':'✗'} · cripto ${M.status.cg?'✓':'✗'} · técnicos ${M.status.hist||0} tickers</p>
   <button class="btn sec sm" onclick="clearHist()">Forzar recarga de historiales</button></div>
   <div class="card"><h2>Sincronización entre dispositivos</h2><p class="help">Ya viene conectada a tu proyecto Firebase <b>mesa-maxi</b>: no hay que pegar nada. Todo lo que cargás se guarda en la nube (<code>mesas/${esc(S.settings.mesaId)}</code>) y aparece en cualquier dispositivo donde abras la Mesa. El cuadro de abajo es solo para usar otro proyecto.</p>
   <textarea id="fbCfg" rows="5" placeholder="Vacío = proyecto mesa-maxi (incluido)">${esc(S.settings.firebase)}</textarea>
