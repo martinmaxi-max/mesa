@@ -681,10 +681,11 @@ function nySes(now=new Date()){
   const f=d.toISOString().slice(0,10),hoy=`${p.year}-${p.month}-${p.day}`;return{f,open:f===hoy&&m>=570&&m<960,fri:wd()===5}
 }
 async function lHist(t){
-  const k=LKEY+t;try{const c=JSON.parse(localGet(k));if(c&&c.d===today())return c}catch(e){}
-  try{const j=await getJ(D912+'/historical/usa_stocks/'+encodeURIComponent(t),20000);if(!Array.isArray(j.prices)||!Array.isArray(j.dates))return null;
-    const n=j.prices.length,o={d:today(),f:String(j.dates[n-1]).slice(0,10),n,c:j.prices.slice(-260).map(x=>+(+x).toPrecision(7))};localSet(k,JSON.stringify(o));return o
-  }catch(e){try{return JSON.parse(localGet(k))}catch(_){return null}}
+  const k=LKEY+t;try{const c=JSON.parse(localGet(k));if(c&&c.d===today()&&c.x)return c}catch(e){}
+  for(const u of t.includes('.')?[t.replace('.','-'),t]:[t])try{const j=await getJ(D912+'/historical/usa_stocks/'+encodeURIComponent(u),20000);if(!Array.isArray(j.prices)||!Array.isArray(j.dates))continue;
+    const n=j.prices.length,o={d:today(),f:String(j.dates[n-1]).slice(0,10),n,c:j.prices.slice(-260).map(x=>+(+x).toPrecision(7)),x:j.dates.slice(-130).map(x=>String(x).slice(0,10))};localSet(k,JSON.stringify(o));return o
+  }catch(e){}
+  try{const c=JSON.parse(localGet(k));return c&&c.x?c:null}catch(_){return null}
 }
 async function listaLoad(force){
   if(LBUSY)return;LBUSY=true;LERR='';LDONE=0;LDAY=today();
@@ -695,17 +696,30 @@ async function listaLoad(force){
     const l=['SPY',...LCFG.papeles.map(p=>p.t)];let i=0;
     const paint=()=>{const e=document.getElementById('lProg');if(e)e.textContent=`Revisando ${LDONE} de ${l.length} papeles…`};
     await Promise.all(Array.from({length:6},async()=>{while(i<l.length){const t=l[i++];const h=await lHist(t);if(h)LH[t]=h;LDONE++;if(LDONE%5===0)paint()}}));
-    if(!LH.SPY)LERR='No pude traer los precios. Probá de nuevo en un rato.'
+    if(!LH.SPY&&!(LCFG.cierres||{}).SPY)LERR='No pude traer los precios. Probá de nuevo en un rato.'
   }catch(e){console.warn('lista',e);LERR='No pude traer la lista. Revisá la conexión y probá de nuevo.'}
   LBUSY=false;show()
 }
 function listaAuto(){if(!LBUSY&&LDAY!==today())listaLoad()}
-/* cierres + el precio de hoy, si el historial todavía no lo trae */
-function lSer(t,add,ref){const h=LH[t];if(!h||!h.c)return null;if(h.f!==ref)return{c:h.c,n:h.n,viejo:h.f};const l=M.usa[t];if(!add)return{c:h.c,n:h.n};return l&&l.c>0?{c:h.c.concat([l.c]),n:h.n+1}:{c:h.c,n:h.n,viejo:h.f}}
+/* Cierres para la regla: hasta la fecha de trading.json, los de IOL sin ajustar por dividendos (con los que se probó la regla);
+   después, los de data912; y al final el precio de hoy. Si hubo un split en el medio, corrige la parte vieja. */
+function lSer(t,add,ref){
+  const F=LCFG.fechas||[],B=(LCFG.cierres||{})[t],h=LH[t],fin=F.at(-1);let c=null,f=null;
+  if(B&&B.length&&(!h||h.f<=fin||h.x[0]<=fin)){
+    let i0=B.findIndex(x=>x>0);c=i0<0?[]:B.slice(i0);f=fin;
+    if(h){const o=h.c.length-h.x.length,j=h.x.findIndex(x=>x===fin);if(j>=0){const q=h.c[o+j]/c.at(-1);if(Math.abs(q-1)>.1)c=c.map(x=>x*q)}
+      h.x.forEach((d,i)=>{if(d>fin){c.push(h.c[o+i]);f=d}})}
+  }else if(h){c=h.c.slice();f=h.f}
+  if(!c||!c.length)return null;if(!add)return{c,f,viejo:f<ref?f:null};
+  let l=M.usa[t]&&M.usa[t].c;if(!(l>0)&&t==='SPY')for(const e of['VOO','IVV']){const m=M.usa[e];if(m&&m.pct_change!=null){l=c.at(-1)*(1+m.pct_change/100);break}}
+  if(l>0&&f===ref){c.push(l);return{c,f:null}}return{c,f,viejo:f}
+}
 function lMean(a){return a.reduce((x,y)=>x+y,0)/a.length}
 function listaCalc(){
-  if(!LCFG||!LH.SPY)return null;
-  const ses=nySes(),ref=LH.SPY.f,last=LH.SPY.c.at(-1),sl=M.usa.SPY&&M.usa.SPY.c,add=ses.f>ref&&sl>0&&Math.abs(sl/last-1)>1e-6;
+  if(!LCFG||!(LH.SPY||(LCFG.cierres||{}).SPY))return null;
+  const ses=nySes(),fin=(LCFG.fechas||[]).at(-1)||'',ref=LH.SPY&&LH.SPY.f>fin?LH.SPY.f:fin,hay=(M.usa.SPY&&M.usa.SPY.c>0)||['VOO','IVV'].some(e=>M.usa[e]&&M.usa[e].pct_change!=null);
+  /* feriado o precio que todavía no se movió: si casi todos siguen en el último cierre, no hay rueda nueva */
+  const mov=LCFG.papeles.map(p=>{const l=M.usa[p.t],x=lSer(p.t,false,ref);return l&&l.c>0&&x?Math.abs(l.c/x.c.at(-1)-1)>5e-4:null}).filter(x=>x!==null),add=ses.f>ref&&hay&&mov.filter(Boolean).length>mov.length*.4;
   const fecha=add?ses.f:ref,spy=lSer('SPY',add,ref).c,sma=lMean(spy.slice(-200)),mk={px:spy.at(-1),sma,open:spy.at(-1)>sma};
   const exact=Math.abs(new Date(fecha)-new Date(LCFG.fecha))<=7*864e5,falta=[];
   const rows=LCFG.papeles.map(p=>{const s=lSer(p.t,add,ref);if(!s||s.c.length<220){falta.push(p.s);return null}
