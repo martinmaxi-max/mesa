@@ -735,7 +735,7 @@ function listaCalc(){
     else if(r.rk<=2*LTOP&&r.trend){r.est='cerca';r.lvl=r.px/(1+r.m6)*(1+corte)}
     else{r.est='no';r.why=r.trend?'hay 20 más fuertes':r.abajo?'está abajo de su media de 200':'su media de 200 viene bajando'}
   });
-  return{rows,mk,fecha,ses,exact,falta,st}
+  return{rows,mk,fecha,ses:{...ses,open:ses.open&&fecha===ses.f},exact,falta,st}
 }
 /* lo que hay de ese papel a largo plazo: sale de la cartera, que no incluye los trades */
 function lpQty(sym){const o={t:0,iol:0};holdings().filter(h=>h.sym===sym&&h.kind!=='cripto').forEach(h=>{o.t+=h.qty;if(h.broker==='IOL')o.iol+=h.qty});return o}
